@@ -3,6 +3,7 @@ export interface User {
   id: string
   email: string
   phone: string
+  name?: string
   emailVerified: boolean
   phoneVerified: boolean
   isBlocked: boolean
@@ -147,11 +148,18 @@ export interface AbuseLog {
 
 // ==================== NOTIFICATION TYPES ====================
 export enum NotificationType {
-  TOKEN_ISSUED = 'TOKEN_ISSUED',
+  TOKEN_CREATED = 'TOKEN_CREATED',
+  TOKEN_CALLED = 'TOKEN_CALLED',
+  TOKEN_SERVED = 'TOKEN_SERVED',
+  TOKEN_COMPLETED = 'TOKEN_COMPLETED',
+  TOKEN_CANCELLED = 'TOKEN_CANCELLED',
+  PRESENCE_CHECK = 'PRESENCE_CHECK',
   QUEUE_UPDATE = 'QUEUE_UPDATE',
+  SYSTEM = 'SYSTEM',
+  // legacy/other types for compatibility
+  TOKEN_ISSUED = 'TOKEN_ISSUED',
   TURN_APPROACHING = 'TURN_APPROACHING',
   YOUR_TURN = 'YOUR_TURN',
-  TOKEN_CANCELLED = 'TOKEN_CANCELLED',
   PRESENCE_REQUIRED = 'PRESENCE_REQUIRED',
   SERVICE_COMPLETED = 'SERVICE_COMPLETED',
   SYSTEM_ALERT = 'SYSTEM_ALERT',
@@ -164,6 +172,7 @@ export interface Notification {
   title: string
   message: string
   data: any
+  metadata?: any
   isRead: boolean
   isSent: boolean
   sentAt: string | null

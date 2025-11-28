@@ -68,40 +68,13 @@ export default function TokenDashboard() {
     fetchToken()
   }, [tokenId])
 
-
-
-  // Geolocation tracking
-  const checkPresence = async () => {
-    if (!navigator.geolocation) {
-      toast.error('Geolocation is not supported by your browser')
-      return
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude, accuracy } = position.coords
-
-        try {
-          const response = await presenceAPI.checkPresence(
-            tokenId,
-            latitude,
-            longitude,
-            accuracy
-          )
-
-          setIsWithinGeofence(response.data.isWithinGeofence)
-          setDistance(response.data.distance)
-
-          if (!response.data.isWithinGeofence) {
-            toast.warning(`You are ${Math.round(response.data.distance)}m away from the service location`)
-          }
-        } catch (error) {
-        }
-      },
-      (error) => {
-        toast.error('Unable to access location. Please enable location services.')
-      },
-      { enableHighAccuracy: true }
+  if (loading) return <div className="p-8">Loading token...</div>
+  if (error) {
+    return (
+      <div className="p-8">
+        <div className="mb-4 text-red-600 font-semibold">{error}</div>
+        <button className="px-4 py-2 bg-blue-600 text-white rounded" onClick={() => window.location.reload()}>Retry</button>
+      </div>
     )
   }
 
@@ -165,7 +138,40 @@ export default function TokenDashboard() {
     }
   }, [socket, tokenId, router])
 
+  // Geolocation tracking
+  const checkPresence = async () => {
+    if (!navigator.geolocation) {
+      toast.error('Geolocation is not supported by your browser')
+      return
+    }
 
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude, accuracy } = position.coords
+
+        try {
+          const response = await presenceAPI.checkPresence(
+            tokenId,
+            latitude,
+            longitude,
+            accuracy
+          )
+
+          setIsWithinGeofence(response.data.isWithinGeofence)
+          setDistance(response.data.distance)
+
+          if (!response.data.isWithinGeofence) {
+            toast.warning(`You are ${Math.round(response.data.distance)}m away from the service location`)
+          }
+        } catch (error) {
+        }
+      },
+      (error) => {
+        toast.error('Unable to access location. Please enable location services.')
+      },
+      { enableHighAccuracy: true }
+    )
+  }
 
   // Auto-check presence every 30 seconds
   useEffect(() => {
@@ -253,15 +259,6 @@ export default function TokenDashboard() {
     )
   }
 
-  if (error) {
-    return (
-      <div className="p-8">
-        <div className="mb-4 text-red-600 font-semibold">{error}</div>
-        <button className="px-4 py-2 bg-blue-600 text-white rounded" onClick={() => window.location.reload()}>Retry</button>
-      </div>
-    )
-  }
-
   if (!token) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
@@ -317,8 +314,9 @@ export default function TokenDashboard() {
           </h1>
           <div className="flex items-center justify-center gap-2 no-print">
             <div
-              className={`h-3 w-3 rounded-full ${isConnected ? 'bg-success animate-pulse' : 'bg-gray-400'
-                }`}
+              className={`h-3 w-3 rounded-full ${
+                isConnected ? 'bg-success animate-pulse' : 'bg-gray-400'
+              }`}
             />
             <span className="text-sm text-gray-600">
               {isConnected ? 'Live Updates' : 'Connecting...'}
@@ -392,14 +390,15 @@ export default function TokenDashboard() {
           <div className="flex justify-center mb-6">
             <div className="relative">
               <span
-                className={`relative z-10 px-8 py-3 rounded-2xl text-base font-bold shadow-lg ${token.status === 'ACTIVE'
+                className={`relative z-10 px-8 py-3 rounded-2xl text-base font-bold shadow-lg ${
+                  token.status === 'ACTIVE'
                     ? 'bg-gradient-to-r from-green-500 to-green-600 text-white'
                     : token.status === 'CALLED'
-                      ? 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white animate-pulse'
-                      : token.status === 'IN_SERVICE'
-                        ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white'
-                        : 'bg-gray-400 text-white'
-                  }`}
+                    ? 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white animate-pulse'
+                    : token.status === 'IN_SERVICE'
+                    ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white'
+                    : 'bg-gray-400 text-white'
+                }`}
               >
                 {token.status === 'ACTIVE' && '✓ In Queue'}
                 {token.status === 'CALLED' && '🔔 Your Turn - Please Proceed!'}

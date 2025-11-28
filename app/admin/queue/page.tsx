@@ -160,7 +160,8 @@ export default function AdminQueuePage() {
   const filteredTokens = tokens.filter((token) => {
     const matchesSearch =
       token.tokenNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      token.user?.name?.toLowerCase().includes(searchQuery.toLowerCase())
+      token.user?.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      token.user?.phone?.toLowerCase().includes(searchQuery.toLowerCase())
 
     // Status filtering is now handled by server via viewMode
     // We only filter by search query locally
@@ -217,7 +218,7 @@ export default function AdminQueuePage() {
               </button>
 
               <button
-                onClick={fetchData}
+                onClick={() => fetchData()}
                 className="p-2 bg-white/20 hover:bg-white/30 rounded-lg transition-colors backdrop-blur-lg"
               >
                 <RefreshCw className={`w-5 h-5 text-white ${loading ? 'animate-spin' : ''}`} />

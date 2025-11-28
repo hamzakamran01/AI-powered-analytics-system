@@ -131,7 +131,7 @@ export default function NotificationsPage() {
 
   const getNotificationIcon = (type: NotificationType) => {
     switch (type) {
-      case NotificationType.TOKEN_CREATED:
+      case NotificationType.TOKEN_ISSUED:
         return <Ticket className="w-5 h-5 text-blue-500" />
       case NotificationType.TOKEN_CALLED:
         return <Bell className="w-5 h-5 text-amber-500" />
@@ -154,7 +154,7 @@ export default function NotificationsPage() {
 
   const getNotificationColor = (type: NotificationType) => {
     switch (type) {
-      case NotificationType.TOKEN_CREATED:
+      case NotificationType.TOKEN_ISSUED:
         return 'border-l-blue-500 bg-blue-50/50'
       case NotificationType.TOKEN_CALLED:
         return 'border-l-amber-500 bg-amber-50/50'
@@ -272,31 +272,28 @@ export default function NotificationsPage() {
               <div className="flex gap-2">
                 <button
                   onClick={() => setFilter('all')}
-                  className={`px-4 py-2 rounded-lg font-semibold transition-all ${
-                    filter === 'all'
-                      ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  }`}
+                  className={`px-4 py-2 rounded-lg font-semibold transition-all ${filter === 'all'
+                    ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    }`}
                 >
                   All
                 </button>
                 <button
                   onClick={() => setFilter('unread')}
-                  className={`px-4 py-2 rounded-lg font-semibold transition-all ${
-                    filter === 'unread'
-                      ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  }`}
+                  className={`px-4 py-2 rounded-lg font-semibold transition-all ${filter === 'unread'
+                    ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    }`}
                 >
                   Unread {unreadCount > 0 && `(${unreadCount})`}
                 </button>
                 <button
                   onClick={() => setFilter('read')}
-                  className={`px-4 py-2 rounded-lg font-semibold transition-all ${
-                    filter === 'read'
-                      ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
-                      : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  }`}
+                  className={`px-4 py-2 rounded-lg font-semibold transition-all ${filter === 'read'
+                    ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
+                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                    }`}
                 >
                   Read
                 </button>
@@ -311,7 +308,7 @@ export default function NotificationsPage() {
                 className="w-full px-4 py-2 border border-gray-200 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
               >
                 <option value="all">All Types</option>
-                <option value={NotificationType.TOKEN_CREATED}>Token Created</option>
+                <option value={NotificationType.TOKEN_ISSUED}>Token Issued</option>
                 <option value={NotificationType.TOKEN_CALLED}>Token Called</option>
                 <option value={NotificationType.TOKEN_SERVED}>Token Served</option>
                 <option value={NotificationType.TOKEN_COMPLETED}>Token Completed</option>
@@ -352,15 +349,13 @@ export default function NotificationsPage() {
                   transition={{ delay: index * 0.05 }}
                   className={`bg-white rounded-2xl shadow-lg border-l-4 ${getNotificationColor(
                     notification.type
-                  )} overflow-hidden hover:shadow-xl transition-all duration-300 ${
-                    !notification.isRead ? 'ring-2 ring-blue-500/20' : ''
-                  }`}
+                  )} overflow-hidden hover:shadow-xl transition-all duration-300 ${!notification.isRead ? 'ring-2 ring-blue-500/20' : ''
+                    }`}
                 >
                   <div className="p-6">
                     <div className="flex items-start gap-4">
-                      <div className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 ${
-                        notification.isRead ? 'bg-gray-100' : 'bg-gradient-to-br from-blue-500 to-purple-500 shadow-lg'
-                      }`}>
+                      <div className={`w-12 h-12 rounded-xl flex items-center justify-center flex-shrink-0 ${notification.isRead ? 'bg-gray-100' : 'bg-gradient-to-br from-blue-500 to-purple-500 shadow-lg'
+                        }`}>
                         {notification.isRead ? (
                           getNotificationIcon(notification.type)
                         ) : (
@@ -371,9 +366,8 @@ export default function NotificationsPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-start justify-between gap-4 mb-2">
                           <div className="flex-1">
-                            <h3 className={`font-bold text-lg ${
-                              notification.isRead ? 'text-gray-700' : 'text-gray-900'
-                            }`}>
+                            <h3 className={`font-bold text-lg ${notification.isRead ? 'text-gray-700' : 'text-gray-900'
+                              }`}>
                               {notification.title}
                             </h3>
                             <p className="text-sm text-gray-500 flex items-center gap-2 mt-1">
@@ -386,9 +380,8 @@ export default function NotificationsPage() {
                           )}
                         </div>
 
-                        <p className={`text-base mb-4 ${
-                          notification.isRead ? 'text-gray-600' : 'text-gray-800'
-                        }`}>
+                        <p className={`text-base mb-4 ${notification.isRead ? 'text-gray-600' : 'text-gray-800'
+                          }`}>
                           {notification.message}
                         </p>
 

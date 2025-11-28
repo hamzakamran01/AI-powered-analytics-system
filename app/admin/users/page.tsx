@@ -118,13 +118,12 @@ export default function AdminUsersPage() {
       ['Name', 'Email', 'Phone', 'Email Verified', 'Phone Verified', 'Created At', 'Is Banned'].join(','),
       ...filteredUsers.map((u) =>
         [
-          u.name || 'N/A',
           u.email || 'N/A',
           u.phone || 'N/A',
           u.emailVerified ? 'Yes' : 'No',
           u.phoneVerified ? 'Yes' : 'No',
-          formatDateTime(u.createdAt),
-          u.isBanned ? 'Yes' : 'No',
+          u.isBlocked ? 'Blocked' : 'Active',
+          new Date(u.createdAt).toLocaleDateString(),
         ].join(',')
       ),
     ].join('\n')
@@ -140,7 +139,6 @@ export default function AdminUsersPage() {
 
   const filteredUsers = users.filter((user) => {
     const matchesSearch =
-      user.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       user.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       user.phone?.includes(searchQuery)
 
@@ -151,15 +149,15 @@ export default function AdminUsersPage() {
 
     const matchesStatus =
       statusFilter === 'all' ||
-      (statusFilter === 'active' && !user.isBanned) ||
-      (statusFilter === 'banned' && user.isBanned)
+      (statusFilter === 'active' && !user.isBlocked) ||
+      (statusFilter === 'banned' && user.isBlocked)
 
     return matchesSearch && matchesVerification && matchesStatus
   })
 
   const totalUsers = users.length
   const verifiedUsers = users.filter((u) => u.emailVerified && u.phoneVerified).length
-  const bannedUsers = users.filter((u) => u.isBanned).length
+  const bannedUsers = users.filter((u) => u.isBlocked).length
 
   if (loading) {
     return (
@@ -360,10 +358,10 @@ export default function AdminUsersPage() {
                         <td className="px-6 py-4">
                           <div className="flex items-center gap-3">
                             <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold">
-                              {user.name?.charAt(0)?.toUpperCase() || user.email?.charAt(0)?.toUpperCase() || 'U'}
+                              {user.email?.charAt(0)?.toUpperCase() || 'U'}
                             </div>
                             <div>
-                              <p className="font-semibold text-gray-900">{user.name || 'Unnamed'}</p>
+                              <p className="font-semibold text-gray-900">{user.email || user.phone || 'Unnamed'}</p>
                               <p className="text-xs text-gray-500">{user.id.slice(0, 8)}...</p>
                             </div>
                           </div>
@@ -408,7 +406,7 @@ export default function AdminUsersPage() {
                         </td>
 
                         <td className="px-6 py-4">
-                          {user.isBanned ? (
+                          {user.isBlocked ? (
                             <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-red-100 text-red-800 text-xs font-bold">
                               <Ban className="w-3 h-3" />
                               Banned
@@ -440,9 +438,9 @@ export default function AdminUsersPage() {
                               <Eye className="w-4 h-4" />
                             </button>
 
-                            {user.isBanned ? (
+                            {user.isBlocked ? (
                               <button
-                                onClick={() => handleUnbanUser(user.id, user.name || user.email || 'User')}
+                                onClick={() => handleUnbanUser(user.id, user.email || user.phone || 'User')}
                                 className="p-2 bg-green-100 hover:bg-green-200 text-green-600 rounded-lg transition-colors"
                                 title="Unban User"
                               >
@@ -450,7 +448,7 @@ export default function AdminUsersPage() {
                               </button>
                             ) : (
                               <button
-                                onClick={() => handleBanUser(user.id, user.name || user.email || 'User')}
+                                onClick={() => handleBanUser(user.id, user.email || user.phone || 'User')}
                                 className="p-2 bg-red-100 hover:bg-red-200 text-red-600 rounded-lg transition-colors"
                                 title="Ban User"
                               >
@@ -493,10 +491,10 @@ export default function AdminUsersPage() {
                 <div className="space-y-6">
                   <div className="flex items-center gap-4 pb-6 border-b border-gray-100">
                     <div className="w-20 h-20 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold text-3xl">
-                      {selectedUser.name?.charAt(0)?.toUpperCase() || 'U'}
+                      {selectedUser.email?.charAt(0)?.toUpperCase() || 'U'}
                     </div>
                     <div>
-                      <h3 className="text-2xl font-bold text-gray-900">{selectedUser.name || 'Unnamed User'}</h3>
+                      <h3 className="text-2xl font-bold text-gray-900">{selectedUser.email || selectedUser.phone || 'Unnamed User'}</h3>
                       <p className="text-gray-500">ID: {selectedUser.id}</p>
                     </div>
                   </div>
@@ -524,8 +522,8 @@ export default function AdminUsersPage() {
                     </div>
                     <div>
                       <p className="text-sm text-gray-500 font-medium mb-1">Status</p>
-                      <p className={`font-semibold ${selectedUser.isBanned ? 'text-red-600' : 'text-green-600'}`}>
-                        {selectedUser.isBanned ? 'Banned' : 'Active'}
+                      <p className={`font-semibold ${selectedUser.isBlocked ? 'text-red-600' : 'text-green-600'}`}>
+                        {selectedUser.isBlocked ? 'Banned' : 'Active'}
                       </p>
                     </div>
                     <div>
@@ -563,10 +561,10 @@ export default function AdminUsersPage() {
                         </button>
                       )}
 
-                      {selectedUser.isBanned ? (
+                      {selectedUser.isBlocked ? (
                         <button
                           onClick={() => {
-                            handleUnbanUser(selectedUser.id, selectedUser.name || selectedUser.email || 'User')
+                            handleUnbanUser(selectedUser.id, selectedUser.email || selectedUser.phone || 'User')
                             setShowDetailsModal(false)
                           }}
                           className="flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white px-4 py-3 rounded-xl font-semibold transition-colors"
@@ -577,7 +575,7 @@ export default function AdminUsersPage() {
                       ) : (
                         <button
                           onClick={() => {
-                            handleBanUser(selectedUser.id, selectedUser.name || selectedUser.email || 'User')
+                            handleBanUser(selectedUser.id, selectedUser.email || selectedUser.phone || 'User')
                             setShowDetailsModal(false)
                           }}
                           className="flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white px-4 py-3 rounded-xl font-semibold transition-colors"
