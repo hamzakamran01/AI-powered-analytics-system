@@ -1,11 +1,13 @@
-import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
-import './globals.css'
-import { Providers } from '@/components/shared/Providers'
-import { Toaster } from 'sonner'
-import ActiveTokenNotification from '@/components/shared/ActiveTokenNotification'
-import WelcomeOverlay from '@/components/shared/WelcomeOverlay'
-import DeveloperBadge from '@/components/shared/DeveloperBadge'
+'use client';
+export const dynamic = 'force-dynamic';
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import './globals.css';
+import { Providers } from '@/components/shared/Providers';
+import { Toaster } from 'sonner';
+import ActiveTokenNotification from '@/components/shared/ActiveTokenNotification';
+import WelcomeOverlay from '@/components/shared/WelcomeOverlay';
+import DeveloperBadge from '@/components/shared/DeveloperBadge';
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -21,7 +23,6 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-    export const dynamic = 'force-dynamic';
       <body className={inter.className}>
         <Providers>
           <WelcomeOverlay />
