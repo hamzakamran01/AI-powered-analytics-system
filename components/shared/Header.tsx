@@ -1,6 +1,7 @@
 'use client'
 'use client'
 
+'use client';
 import { useState } from 'react'
 import { useRouter, usePathname } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'

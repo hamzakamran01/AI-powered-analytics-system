@@ -1,5 +1,6 @@
 'use client'
 
+'use client';
 import { useState, useEffect } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { Shield, CheckCircle2, Database, Zap, Lock, Users, ArrowRight, Sparkles } from 'lucide-react'
