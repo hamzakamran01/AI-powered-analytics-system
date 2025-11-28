@@ -1,7 +1,7 @@
-'use client'
+'use client';
 
 import { useRouter } from 'next/navigation'
-'use client';
+
 import { motion } from 'framer-motion'
 import {
   Ticket,
