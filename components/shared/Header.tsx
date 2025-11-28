@@ -1,16 +1,9 @@
-'use client'
-'use client'
-
 'use client';
-  Bell,
-  LogOut,
-  Menu,
-  X,
-  Settings,
-  Ticket,
-  Shield,
-  ChevronDown,
-} from 'lucide-react'
+import { Home, Building2, User, Bell, LogOut, Menu, X, Settings, Ticket, Shield, ChevronDown } from 'lucide-react';
+import { useRouter, usePathname } from 'next/navigation';
+import { useState } from 'react';
+import { useAuthStore } from '@/store/authStore';
+import { AnimatePresence, motion } from 'framer-motion';
 
 export default function Header() {
   const router = useRouter()
