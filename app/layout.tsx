@@ -21,6 +21,7 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
+    export const dynamic = 'force-dynamic';
       <body className={inter.className}>
         <Providers>
           <WelcomeOverlay />
