@@ -60,7 +60,9 @@ export default function TokenDashboard() {
         setToken(tokenRes.data)
         setQueueInfo(positionRes.data)
       } catch (error: any) {
-        setError('Failed to load token data')
+        const errorMessage = error.response?.data?.message || error.message || 'Failed to load token data'
+        setError(errorMessage)
+        console.error('Failed to fetch token:', error)
       } finally {
         setLoading(false)
       }
@@ -103,6 +105,8 @@ export default function TokenDashboard() {
       // Refresh queue position
       tokensAPI.getPosition(tokenId).then((res) => {
         setQueueInfo(res.data)
+      }).catch(() => {
+        // Silently fail if position fetch fails
       })
     })
 
@@ -137,7 +141,7 @@ export default function TokenDashboard() {
       socket.off('presence:check_required')
       socket.off('token:cancelled')
     }
-  }, [socket, tokenId, router])
+  }, [socket, tokenId, router, checkPresence])
 
   // Geolocation tracking
   const checkPresence = useCallback(async () => {
@@ -176,16 +180,14 @@ export default function TokenDashboard() {
 
   // Auto-check presence every 30 seconds
   useEffect(() => {
+    if (!token || token.status !== 'ACTIVE') return
+
     const interval = setInterval(() => {
-      if (token && token.status === 'ACTIVE') {
-        checkPresence()
-      }
+      checkPresence()
     }, 30000)
 
     // Initial check
-    if (token) {
-      checkPresence()
-    }
+    checkPresence()
 
     return () => clearInterval(interval)
   }, [token, checkPresence])
