@@ -216,13 +216,15 @@ export default function TokenDashboard() {
   }
 
   const handlePrint = () => {
+    // Open print dialog
     window.print()
   }
 
   const handleDownloadPDF = () => {
-    // Trigger print dialog which allows saving as PDF
+    // Open print dialog with PDF option
+    // Users can select "Save as PDF" in the print dialog
     window.print()
-    toast.info('Use "Save as PDF" option in the print dialog')
+    toast.info('Select "Save as PDF" as the destination in the print dialog')
   }
 
   const handleShare = async () => {
@@ -290,8 +292,19 @@ export default function TokenDashboard() {
     <div className="min-h-screen bg-gradient-to-br from-blue-50 via-indigo-50 to-purple-50 py-8 px-4">
       <style jsx global>{`
         @media print {
+          @page {
+            size: A4;
+            margin: 15mm;
+          }
+          * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+            color-adjust: exact !important;
+          }
           body {
             background: white !important;
+            margin: 0;
+            padding: 0;
           }
           .no-print {
             display: none !important;
@@ -301,7 +314,16 @@ export default function TokenDashboard() {
           }
           .token-card {
             box-shadow: none !important;
-            border: 2px solid #000 !important;
+            border: 3px solid #000 !important;
+            page-break-inside: avoid;
+            break-inside: avoid;
+            margin: 0;
+            padding: 30px !important;
+          }
+          .max-w-2xl {
+            max-width: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
           }
         }
         .print-only {
