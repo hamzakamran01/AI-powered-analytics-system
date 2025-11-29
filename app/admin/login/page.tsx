@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { adminAPI } from '@/lib/api'
@@ -24,6 +24,14 @@ export default function AdminLoginPage() {
   const [rememberMe, setRememberMe] = useState(false)
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
+
+  // Redirect to admin dashboard if already logged in
+  useEffect(() => {
+    const adminToken = localStorage.getItem('adminAccessToken')
+    if (adminToken) {
+      router.replace('/admin')
+    }
+  }, [router])
 
   const validateForm = () => {
     const newErrors: { email?: string; password?: string } = {}

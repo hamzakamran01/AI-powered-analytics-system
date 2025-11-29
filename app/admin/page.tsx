@@ -58,10 +58,10 @@ export default function AdminDashboardPage() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    // Check admin authentication
+    // Check admin authentication - redirect immediately if not logged in
     const adminToken = localStorage.getItem('adminAccessToken')
     if (!adminToken) {
-      router.push('/admin/login')
+      router.replace('/admin/login')
       return
     }
 
@@ -71,7 +71,7 @@ export default function AdminDashboardPage() {
     const interval = setInterval(fetchDashboardData, 30000) // Refresh every 30 seconds
 
     return () => clearInterval(interval)
-  }, [])
+  }, [router])
 
   // Listen for real-time events
   useEffect(() => {
