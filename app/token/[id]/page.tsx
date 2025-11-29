@@ -45,6 +45,44 @@ export default function TokenDashboard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
+  // Geolocation tracking - define before use in useEffect
+  const checkPresence = useCallback(async () => {
+    if (!navigator.geolocation || !tokenId) {
+      if (!navigator.geolocation) {
+        toast.error('Geolocation is not supported by your browser')
+      }
+      return
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        const { latitude, longitude, accuracy } = position.coords
+
+        try {
+          const response = await presenceAPI.checkPresence(
+            tokenId,
+            latitude,
+            longitude,
+            accuracy
+          )
+
+          setIsWithinGeofence(response.data.isWithinGeofence)
+          setDistance(response.data.distance)
+
+          if (!response.data.isWithinGeofence) {
+            toast.warning(`You are ${Math.round(response.data.distance)}m away from the service location`)
+          }
+        } catch (error) {
+          // Silently fail
+        }
+      },
+      (error) => {
+        toast.error('Unable to access location. Please enable location services.')
+      },
+      { enableHighAccuracy: true }
+    )
+  }, [tokenId])
+
   // Fetch initial token data
   useEffect(() => {
     if (!tokenId) return
@@ -71,16 +109,6 @@ export default function TokenDashboard() {
     fetchToken()
   }, [tokenId])
 
-  if (loading) return <div className="p-8">Loading token...</div>
-  if (error) {
-    return (
-      <div className="p-8">
-        <div className="mb-4 text-red-600 font-semibold">{error}</div>
-        <button className="px-4 py-2 bg-blue-600 text-white rounded" onClick={() => window.location.reload()}>Retry</button>
-      </div>
-    )
-  }
-
   // Join WebSocket room
   useEffect(() => {
     if (tokenId && socket && isConnected) {
@@ -90,27 +118,30 @@ export default function TokenDashboard() {
         leaveToken(tokenId)
       }
     }
-  }, [tokenId, socket, isConnected])
+  }, [tokenId, socket, isConnected, joinToken, leaveToken])
 
   // Listen to WebSocket events
   useEffect(() => {
-    if (!socket) return
+    if (!socket || !tokenId) return
 
-    socket.on('token:update', (data) => {
+    const handleTokenUpdate = (data: any) => {
       setToken(data.token)
       setQueueInfo(data.queueInfo)
-    })
+    }
 
-    socket.on('queue:update', (data) => {
-      // Refresh queue position
-      tokensAPI.getPosition(tokenId).then((res) => {
-        setQueueInfo(res.data)
-      }).catch(() => {
-        // Silently fail if position fetch fails
-      })
-    })
+    const handleQueueUpdate = () => {
+      // Refresh queue position - use current tokenId from closure
+      const currentTokenId = tokenId
+      if (currentTokenId) {
+        tokensAPI.getPosition(currentTokenId).then((res) => {
+          setQueueInfo(res.data)
+        }).catch(() => {
+          // Silently fail if position fetch fails
+        })
+      }
+    }
 
-    socket.on('token:your_turn', (data) => {
+    const handleYourTurn = () => {
       toast.success('It\'s your turn! Please proceed to the counter.', {
         duration: 10000,
       })
@@ -122,61 +153,33 @@ export default function TokenDashboard() {
           icon: '/logo.png',
         })
       }
-    })
+    }
 
-    socket.on('presence:check_required', () => {
+    const handlePresenceCheck = () => {
       toast.info('Please enable location to confirm your presence')
       checkPresence()
-    })
+    }
 
-    socket.on('token:cancelled', (data) => {
+    const handleTokenCancelled = (data: any) => {
       toast.error(`Token cancelled: ${data.reason}`)
       router.push('/')
-    })
+    }
+
+    socket.on('token:update', handleTokenUpdate)
+    socket.on('queue:update', handleQueueUpdate)
+    socket.on('token:your_turn', handleYourTurn)
+    socket.on('presence:check_required', handlePresenceCheck)
+    socket.on('token:cancelled', handleTokenCancelled)
 
     return () => {
-      socket.off('token:update')
-      socket.off('queue:update')
-      socket.off('token:your_turn')
-      socket.off('presence:check_required')
-      socket.off('token:cancelled')
+      socket.off('token:update', handleTokenUpdate)
+      socket.off('queue:update', handleQueueUpdate)
+      socket.off('token:your_turn', handleYourTurn)
+      socket.off('presence:check_required', handlePresenceCheck)
+      socket.off('token:cancelled', handleTokenCancelled)
     }
   }, [socket, tokenId, router, checkPresence])
 
-  // Geolocation tracking
-  const checkPresence = useCallback(async () => {
-    if (!navigator.geolocation) {
-      toast.error('Geolocation is not supported by your browser')
-      return
-    }
-
-    navigator.geolocation.getCurrentPosition(
-      async (position) => {
-        const { latitude, longitude, accuracy } = position.coords
-
-        try {
-          const response = await presenceAPI.checkPresence(
-            tokenId,
-            latitude,
-            longitude,
-            accuracy
-          )
-
-          setIsWithinGeofence(response.data.isWithinGeofence)
-          setDistance(response.data.distance)
-
-          if (!response.data.isWithinGeofence) {
-            toast.warning(`You are ${Math.round(response.data.distance)}m away from the service location`)
-          }
-        } catch (error) {
-        }
-      },
-      (error) => {
-        toast.error('Unable to access location. Please enable location services.')
-      },
-      { enableHighAccuracy: true }
-    )
-  }, [tokenId])
 
   // Auto-check presence every 30 seconds
   useEffect(() => {
@@ -254,6 +257,7 @@ export default function TokenDashboard() {
     }
   }, [isPrintMode, token])
 
+  // Early returns AFTER all hooks
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100">
