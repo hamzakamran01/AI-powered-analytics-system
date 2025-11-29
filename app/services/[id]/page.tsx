@@ -244,19 +244,17 @@ export default function ServiceDetailsPage() {
                 ].map((item, index) => (
                   <div key={index} className="flex items-center flex-1">
                     <div className={`flex flex-col items-center ${index > 0 ? 'ml-auto' : ''}`}>
-                      <div className={`w-12 h-12 rounded-full flex items-center justify-center ${
-                        item.active
+                      <div className={`w-12 h-12 rounded-full flex items-center justify-center ${item.active
                           ? 'bg-blue-600 text-white'
                           : 'bg-gray-200 text-gray-400'
-                      }`}>
+                        }`}>
                         <item.icon className="w-6 h-6" />
                       </div>
                       <span className="text-xs mt-2 text-gray-600">{item.label}</span>
                     </div>
                     {index < 1 && (
-                      <div className={`flex-1 h-1 mx-4 ${
-                        step === Step.CREATING_TOKEN ? 'bg-blue-600' : 'bg-gray-200'
-                      }`}></div>
+                      <div className={`flex-1 h-1 mx-4 ${step === Step.CREATING_TOKEN ? 'bg-blue-600' : 'bg-gray-200'
+                        }`}></div>
                     )}
                   </div>
                 ))}
@@ -329,11 +327,10 @@ export default function ServiceDetailsPage() {
                                   </div>
                                   <div className="mt-2">
                                     <span className="text-gray-600 text-sm">Status:</span>
-                                    <span className={`ml-2 px-2 py-1 rounded-full text-xs font-semibold ${
-                                      existingToken.status === 'ACTIVE' ? 'bg-green-100 text-green-700' :
-                                      existingToken.status === 'CALLED' ? 'bg-blue-100 text-blue-700' :
-                                      'bg-purple-100 text-purple-700'
-                                    }`}>
+                                    <span className={`ml-2 px-2 py-1 rounded-full text-xs font-semibold ${existingToken.status === 'ACTIVE' ? 'bg-green-100 text-green-700' :
+                                        existingToken.status === 'CALLED' ? 'bg-blue-100 text-blue-700' :
+                                          'bg-purple-100 text-purple-700'
+                                      }`}>
                                       {existingToken.status}
                                     </span>
                                   </div>

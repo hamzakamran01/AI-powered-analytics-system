@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion, AnimatePresence } from 'framer-motion'
 import { adminAPI, tokensAPI } from '@/lib/api'
@@ -42,6 +42,39 @@ export default function AdminQueuePage() {
   const [searchQuery, setSearchQuery] = useState('')
   const [autoRefresh, setAutoRefresh] = useState(true)
 
+  // Initial load of services
+  useEffect(() => {
+    const loadServices = async () => {
+      try {
+        const response = await adminAPI.getServices()
+        setServices(response.data)
+      } catch (error) {
+        console.error('Failed to load services', error)
+      }
+    }
+    loadServices()
+  }, [])
+
+  const fetchData = useCallback(async (isInitialLoad = false) => {
+    try {
+      if (isInitialLoad) setLoading(true)
+
+      const tokensRes = await adminAPI.getTokens({
+        serviceId: selectedService !== 'all' ? selectedService : undefined,
+        group: viewMode
+      })
+
+      setTokens(tokensRes.data)
+    } catch (error: any) {
+      toast.error('Failed to load queue data')
+      if (error.response?.status === 401) {
+        router.push('/admin/login')
+      }
+    } finally {
+      setLoading(false)
+    }
+  }, [selectedService, viewMode, router])
+
   useEffect(() => {
     const adminToken = localStorage.getItem('adminAccessToken')
     if (!adminToken) {
@@ -52,55 +85,12 @@ export default function AdminQueuePage() {
     fetchData(true)
 
     // Auto-refresh every 10 seconds
-    const interval = autoRefresh ? setInterval(fetchData, 10000) : null
+    const interval = autoRefresh ? setInterval(() => fetchData(false), 10000) : null
 
     return () => {
       if (interval) clearInterval(interval)
     }
-  }, [autoRefresh, selectedService, viewMode])
-
-  // Listen for real-time updates
-  useEffect(() => {
-    if (!socket) return
-
-    socket.on('queue:update', () => {
-      fetchData()
-    })
-
-    socket.on('token:update', (data: any) => {
-      setTokens((prev) =>
-        prev.map((t) => (t.id === data.token.id ? data.token : t))
-      )
-    })
-
-    return () => {
-      socket.off('queue:update')
-      socket.off('token:update')
-    }
-  }, [socket])
-
-  const fetchData = async (isInitialLoad = false) => {
-    try {
-      if (isInitialLoad) setLoading(true)
-      const [servicesRes, tokensRes] = await Promise.all([
-        adminAPI.getServices(),
-        adminAPI.getTokens({
-          serviceId: selectedService !== 'all' ? selectedService : undefined,
-          group: viewMode
-        }),
-      ])
-
-      setServices(servicesRes.data)
-      setTokens(tokensRes.data)
-    } catch (error: any) {
-      toast.error('Failed to load queue data')
-      if (error.response?.status === 401) {
-        router.push('/admin/login')
-      }
-    } finally {
-      setLoading(false)
-    }
-  }
+  }, [fetchData, autoRefresh])
 
   const handleCallNext = async (serviceId: string) => {
     try {

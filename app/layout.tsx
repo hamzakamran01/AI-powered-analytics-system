@@ -4,7 +4,6 @@ import { Inter } from 'next/font/google';
 import './globals.css';
 import { Providers } from '@/components/shared/Providers';
 import { Toaster } from 'sonner';
-import ActiveTokenNotification from '@/components/shared/ActiveTokenNotification';
 import WelcomeOverlay from '@/components/shared/WelcomeOverlay';
 import DeveloperBadge from '@/components/shared/DeveloperBadge';
 
@@ -30,7 +29,6 @@ export default function RootLayout({
           {/* Professional Developer Badge - Top Left */}
           <DeveloperBadge />
 
-          <ActiveTokenNotification />
           <Toaster position="top-right" richColors />
         </Providers>
       </body>

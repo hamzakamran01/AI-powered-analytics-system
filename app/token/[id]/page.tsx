@@ -1,7 +1,7 @@
 'use client'
 export const dynamic = 'force-dynamic';
 
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useSocket } from '@/lib/socket'
 import { tokensAPI, presenceAPI } from '@/lib/api'
@@ -140,7 +140,7 @@ export default function TokenDashboard() {
   }, [socket, tokenId, router])
 
   // Geolocation tracking
-  const checkPresence = async () => {
+  const checkPresence = useCallback(async () => {
     if (!navigator.geolocation) {
       toast.error('Geolocation is not supported by your browser')
       return
@@ -172,7 +172,7 @@ export default function TokenDashboard() {
       },
       { enableHighAccuracy: true }
     )
-  }
+  }, [tokenId])
 
   // Auto-check presence every 30 seconds
   useEffect(() => {
@@ -188,7 +188,7 @@ export default function TokenDashboard() {
     }
 
     return () => clearInterval(interval)
-  }, [token])
+  }, [token, checkPresence])
 
   // Request notification permission
   useEffect(() => {
@@ -315,9 +315,8 @@ export default function TokenDashboard() {
           </h1>
           <div className="flex items-center justify-center gap-2 no-print">
             <div
-              className={`h-3 w-3 rounded-full ${
-                isConnected ? 'bg-success animate-pulse' : 'bg-gray-400'
-              }`}
+              className={`h-3 w-3 rounded-full ${isConnected ? 'bg-success animate-pulse' : 'bg-gray-400'
+                }`}
             />
             <span className="text-sm text-gray-600">
               {isConnected ? 'Live Updates' : 'Connecting...'}
@@ -391,15 +390,14 @@ export default function TokenDashboard() {
           <div className="flex justify-center mb-6">
             <div className="relative">
               <span
-                className={`relative z-10 px-8 py-3 rounded-2xl text-base font-bold shadow-lg ${
-                  token.status === 'ACTIVE'
-                    ? 'bg-gradient-to-r from-green-500 to-green-600 text-white'
-                    : token.status === 'CALLED'
+                className={`relative z-10 px-8 py-3 rounded-2xl text-base font-bold shadow-lg ${token.status === 'ACTIVE'
+                  ? 'bg-gradient-to-r from-green-500 to-green-600 text-white'
+                  : token.status === 'CALLED'
                     ? 'bg-gradient-to-r from-yellow-400 to-orange-500 text-white animate-pulse'
                     : token.status === 'IN_SERVICE'
-                    ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white'
-                    : 'bg-gray-400 text-white'
-                }`}
+                      ? 'bg-gradient-to-r from-blue-500 to-blue-600 text-white'
+                      : 'bg-gray-400 text-white'
+                  }`}
               >
                 {token.status === 'ACTIVE' && '✓ In Queue'}
                 {token.status === 'CALLED' && '🔔 Your Turn - Please Proceed!'}

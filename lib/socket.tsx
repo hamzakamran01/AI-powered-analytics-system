@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react'
+import { createContext, useContext, useEffect, useState, useCallback, ReactNode } from 'react'
 import { io, Socket } from 'socket.io-client'
 
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:4000'
@@ -16,9 +16,9 @@ interface SocketContextType {
 const SocketContext = createContext<SocketContextType>({
   socket: null,
   isConnected: false,
-  joinToken: () => {},
-  leaveToken: () => {},
-  joinService: () => {},
+  joinToken: () => { },
+  leaveToken: () => { },
+  joinService: () => { },
 })
 
 export const useSocket = () => useContext(SocketContext)
@@ -53,23 +53,23 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const joinToken = (tokenId: string) => {
+  const joinToken = useCallback((tokenId: string) => {
     if (socket) {
       socket.emit('join:token', { tokenId })
     }
-  }
+  }, [socket])
 
-  const leaveToken = (tokenId: string) => {
+  const leaveToken = useCallback((tokenId: string) => {
     if (socket) {
       socket.emit('leave:token', { tokenId })
     }
-  }
+  }, [socket])
 
-  const joinService = (serviceId: string) => {
+  const joinService = useCallback((serviceId: string) => {
     if (socket) {
       socket.emit('join:service', { serviceId })
     }
-  }
+  }, [socket])
 
   return (
     <SocketContext.Provider
