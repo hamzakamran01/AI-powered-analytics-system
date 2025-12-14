@@ -25,12 +25,27 @@ export default function AdminLoginPage() {
   const [loading, setLoading] = useState(false)
   const [errors, setErrors] = useState<{ email?: string; password?: string }>({})
 
-  // Redirect to admin dashboard if already logged in
+  // Redirect to admin dashboard if already logged in with valid token
   useEffect(() => {
-    const adminToken = localStorage.getItem('adminAccessToken')
-    if (adminToken) {
-      router.replace('/admin')
+    const checkAuth = async () => {
+      const adminToken = localStorage.getItem('adminAccessToken')
+      if (adminToken) {
+        try {
+          // Validate token by making a simple API call
+          await adminAPI.getStats()
+          // If successful, redirect to admin dashboard
+          router.replace('/admin')
+        } catch (error) {
+          // Token is invalid or expired, clear it
+          localStorage.removeItem('adminAccessToken')
+          localStorage.removeItem('adminRefreshToken')
+          localStorage.removeItem('adminRole')
+          localStorage.removeItem('adminName')
+        }
+      }
     }
+
+    checkAuth()
   }, [router])
 
   const validateForm = () => {

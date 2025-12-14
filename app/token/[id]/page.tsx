@@ -8,6 +8,8 @@ import { tokensAPI, presenceAPI } from '@/lib/api'
 import { motion } from 'framer-motion'
 import { Clock, Users, MapPin, CheckCircle, XCircle, AlertCircle, Printer, Download, Share2 } from 'lucide-react'
 import { toast } from 'sonner'
+import html2canvas from 'html2canvas'
+import jsPDF from 'jspdf'
 
 interface Token {
   id: string
@@ -220,11 +222,61 @@ export default function TokenDashboard() {
     window.print()
   }
 
-  const handleDownloadPDF = () => {
-    // Open print dialog with PDF option
-    // Users can select "Save as PDF" in the print dialog
-    window.print()
-    toast.info('Select "Save as PDF" as the destination in the print dialog')
+  const handleDownloadPDF = async () => {
+    try {
+      toast.info('Generating PDF...')
+
+      // Get the token card element
+      const tokenCard = document.querySelector('.token-card') as HTMLElement
+      if (!tokenCard) {
+        toast.error('Failed to find token card')
+        return
+      }
+
+      // Create a clone of the token card to render
+      const clone = tokenCard.cloneNode(true) as HTMLElement
+
+      // Create a temporary container
+      const tempContainer = document.createElement('div')
+      tempContainer.style.position = 'absolute'
+      tempContainer.style.left = '-9999px'
+      tempContainer.style.top = '0'
+      tempContainer.style.width = '800px'
+      tempContainer.style.background = 'white'
+      tempContainer.style.padding = '40px'
+      tempContainer.appendChild(clone)
+      document.body.appendChild(tempContainer)
+
+      // Generate canvas from the cloned element
+      const canvas = await html2canvas(clone, {
+        scale: 2,
+        backgroundColor: '#ffffff',
+        logging: false,
+        useCORS: true,
+      })
+
+      // Remove temporary container
+      document.body.removeChild(tempContainer)
+
+      // Calculate PDF dimensions
+      const imgWidth = 210 // A4 width in mm
+      const imgHeight = (canvas.height * imgWidth) / canvas.width
+
+      // Create PDF
+      const pdf = new jsPDF('p', 'mm', 'a4')
+      const imgData = canvas.toDataURL('image/png')
+
+      pdf.addImage(imgData, 'PNG', 0, 0, imgWidth, imgHeight)
+
+      // Download the PDF
+      const fileName = `Token-${token?.tokenNumber || 'Unknown'}.pdf`
+      pdf.save(fileName)
+
+      toast.success('PDF downloaded successfully!')
+    } catch (error) {
+      console.error('Error generating PDF:', error)
+      toast.error('Failed to generate PDF. Please try using Print instead.')
+    }
   }
 
   const handleShare = async () => {

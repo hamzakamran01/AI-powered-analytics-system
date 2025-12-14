@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { motion } from 'framer-motion'
 import { queueManagerAPI } from '@/lib/api'
@@ -15,6 +15,29 @@ export default function QueueManagerLoginPage() {
   })
   const [showPassword, setShowPassword] = useState(false)
   const [loading, setLoading] = useState(false)
+
+  // Redirect to dashboard if already logged in with valid token
+  useEffect(() => {
+    const checkAuth = async () => {
+      const queueManagerToken = localStorage.getItem('queueManagerAccessToken')
+      if (queueManagerToken) {
+        try {
+          // Validate token by making a simple API call
+          await queueManagerAPI.getStats()
+          // If successful, redirect to queue manager dashboard
+          router.replace('/queue-manager')
+        } catch (error) {
+          // Token is invalid or expired, clear it
+          localStorage.removeItem('queueManagerAccessToken')
+          localStorage.removeItem('queueManagerRefreshToken')
+          localStorage.removeItem('queueManagerRole')
+          localStorage.removeItem('queueManagerName')
+        }
+      }
+    }
+
+    checkAuth()
+  }, [router])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -38,6 +61,11 @@ export default function QueueManagerLoginPage() {
       localStorage.setItem('queueManagerAccessToken', authToken)
       localStorage.setItem('queueManagerRole', admin.role)
       localStorage.setItem('queueManagerName', admin.name)
+
+      // Store refresh token if available
+      if (response.data.refreshToken) {
+        localStorage.setItem('queueManagerRefreshToken', response.data.refreshToken)
+      }
 
       toast.success(`Welcome back, ${admin.name}!`)
 

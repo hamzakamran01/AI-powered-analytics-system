@@ -138,12 +138,52 @@ adminApi.interceptors.request.use((config) => {
   return config
 })
 
-// Admin response interceptor for error logging
+// Admin response interceptor for token refresh
 adminApi.interceptors.response.use(
   (response) => {
     return response
   },
-  (error) => {
+  async (error) => {
+    const originalRequest = error.config
+
+    if (error.response?.status === 401 && !originalRequest._retry) {
+      originalRequest._retry = true
+
+      try {
+        // Try to refresh token
+        const adminRefreshToken = localStorage.getItem('adminRefreshToken')
+        const queueManagerRefreshToken = localStorage.getItem('queueManagerRefreshToken')
+
+        const refreshToken = adminRefreshToken || queueManagerRefreshToken
+
+        if (refreshToken) {
+          // Note: Backend doesn't have a refresh endpoint for admin yet
+          // So we'll just clear the tokens and redirect to login
+          // TODO: Add refresh endpoint in backend
+          throw new Error('Token expired - please login again')
+        }
+      } catch (refreshError) {
+        // Clear all admin/queue manager tokens
+        localStorage.removeItem('adminAccessToken')
+        localStorage.removeItem('adminRefreshToken')
+        localStorage.removeItem('adminRole')
+        localStorage.removeItem('adminName')
+        localStorage.removeItem('queueManagerAccessToken')
+        localStorage.removeItem('queueManagerRefreshToken')
+        localStorage.removeItem('queueManagerRole')
+        localStorage.removeItem('queueManagerName')
+
+        // Redirect to appropriate login page based on current path
+        if (window.location.pathname.startsWith('/queue-manager')) {
+          window.location.href = '/queue-manager/login'
+        } else if (window.location.pathname.startsWith('/admin')) {
+          window.location.href = '/admin/login'
+        }
+
+        return Promise.reject(refreshError)
+      }
+    }
+
     return Promise.reject(error)
   }
 )
