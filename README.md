@@ -1,5 +1,4 @@
 # 🎨 DigiQMS Frontend
-
 **Enterprise-grade queue management interface built with Next.js 14, TypeScript, and real-time WebSocket technology.**
 
 [![Next.js](https://img.shields.io/badge/Next.js-14-black)](https://nextjs.org/)
