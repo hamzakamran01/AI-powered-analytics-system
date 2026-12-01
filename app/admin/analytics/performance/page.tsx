@@ -1,348 +1,135 @@
-'use client';
+'use client'
 
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { ArrowLeft, Award, TrendingDown } from 'lucide-react';
-import Link from 'next/link';
-import BarChart from '@/components/analytics/BarChart';
-import DateRangePicker from '@/components/analytics/DateRangePicker';
-import analyticsService from '@/lib/api/analytics';
-import {
-  ServicePerformanceResponse,
-  DateRangePreset,
-  AnalyticsQuery,
-} from '@/types/analytics';
+import { useState } from 'react'
+import { Award, CheckCircle2, Clock, Gauge, TrendingDown } from 'lucide-react'
+import analyticsService from '@/lib/api/analytics'
+import EnhancedBarChart from '@/components/analytics/EnhancedBarChart'
+import { AnalyticsGate, AnalyticsHeader, round1, useAnalytics } from '@/components/staff/analytics'
+import { Kpi, Meter, PageBody, Panel, Segmented, tableCls } from '@/components/staff/ui'
+import { ServicePerformance } from '@/types/analytics'
+import { cn } from '@/lib/utils'
 
-export default function ServicePerformancePage() {
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<ServicePerformanceResponse | null>(null);
-  const [query, setQuery] = useState<AnalyticsQuery>({
-    preset: DateRangePreset.LAST_30_DAYS,
-  });
+type Metric = 'completionRate' | 'averageWaitTime' | 'noShowRate' | 'capacityUtilization'
+const METRICS: { value: Metric; label: string; unit: string }[] = [
+  { value: 'completionRate', label: 'Completion', unit: '%' },
+  { value: 'averageWaitTime', label: 'Wait', unit: 'min' },
+  { value: 'noShowRate', label: 'No-show', unit: '%' },
+  { value: 'capacityUtilization', label: 'Utilization', unit: '%' },
+]
 
-  useEffect(() => {
-    fetchPerformance();
-  }, [query]);
+export default function PerformancePage() {
+  const state = useAnalytics('performance', (q) => analyticsService.getServicePerformance(q))
+  const d = state.data
+  const [metric, setMetric] = useState<Metric>('completionRate')
+  const [sortKey, setSortKey] = useState<keyof ServicePerformance>('efficiencyScore')
 
-  const fetchPerformance = async () => {
-    try {
-      setLoading(true);
-      const response = await analyticsService.getServicePerformance(query);
-      setData(response);
-    } catch (err) {
-    } finally {
-      setLoading(false);
-    }
-  };
+  const m = METRICS.find((x) => x.value === metric)!
+  const chart = (d?.services ?? [])
+    .slice()
+    .sort((a, b) => Number(b[metric]) - Number(a[metric]))
+    .slice(0, 10)
+    .map((s) => ({ name: s.serviceName, value: round1(Number(s[metric])) }))
+  const rows = (d?.services ?? []).slice().sort((a, b) => Number(b[sortKey]) - Number(a[sortKey]))
 
-  const formatComparisonData = () => {
-    if (!data?.services) return [];
-
-    return data.services.map((service) => ({
-      name: service.serviceName.substring(0, 20),
-      'Efficiency Score': service.efficiencyScore,
-      'Completion Rate': service.completionRate,
-      'Wait Time': Math.round(service.averageWaitTime * 10) / 10,
-    }));
-  };
-
-  const formatVolumeData = () => {
-    if (!data?.services) return [];
-
-    return data.services.map((service) => ({
-      name: service.serviceName.substring(0, 20),
-      'Total': service.totalTokens,
-      'Completed': service.completedTokens,
-      'No-Shows': service.noShowTokens,
-    }));
-  };
-
-  if (loading && !data) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 p-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="animate-pulse space-y-8">
-            <div className="h-12 bg-gray-200 dark:bg-gray-700 rounded-lg w-1/3"></div>
-            <div className="grid grid-cols-1 gap-6">
-              {[...Array(3)].map((_, i) => (
-                <div key={i} className="h-96 bg-gray-200 dark:bg-gray-700 rounded-xl"></div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const th = (key: keyof ServicePerformance, label: string, right = true) => (
+    <th className={cn(tableCls.th, right && 'text-right')}>
+      <button onClick={() => setSortKey(key)} className={cn('inline-flex items-center gap-1 uppercase', sortKey === key ? 'text-ink-900' : 'hover:text-ink-700')}>
+        {label}
+        {sortKey === key && <span aria-hidden>↓</span>}
+      </button>
+    </th>
+  )
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 p-8">
-      <div className="max-w-7xl mx-auto space-y-8">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <Link
-            href="/admin/analytics"
-            className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 mb-4"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Dashboard
-          </Link>
-          <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
-            Service Performance
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400">
-            Compare and analyze service-level metrics
-          </p>
-        </motion.div>
-
-        {/* Date Range Filter */}
-        <DateRangePicker value={query} onChange={setQuery} />
-
-        {/* Best/Worst Performers */}
-        {data?.comparison && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-gradient-to-br from-green-500/10 to-green-600/5 border border-green-500/20 rounded-xl p-6"
-            >
-              <div className="flex items-center gap-3 mb-4">
-                <Award className="w-8 h-8 text-green-500" />
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Best Performing Service
-                </h3>
+    <>
+      <AnalyticsHeader title="Service performance" description="Compare counters on throughput, waiting and reliability." state={state} hideService />
+      <PageBody>
+        <AnalyticsGate state={state}>
+          {d && (
+            <>
+              <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                <Kpi label="Avg. wait" value={round1(d.averages.averageWaitTime)} unit="min" icon={<Clock />} />
+                <Kpi label="Avg. service time" value={round1(d.averages.averageServiceTime)} unit="min" icon={<Gauge />} />
+                <Kpi label="Avg. completion" value={Math.round(d.averages.averageCompletionRate)} unit="%" icon={<CheckCircle2 />} accent="brand" />
+                <Kpi label="Services compared" value={d.services.length} />
               </div>
-              <div className="space-y-3">
-                <h4 className="text-2xl font-bold text-green-600">
-                  {data.comparison.bestPerforming.serviceName}
-                </h4>
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <p className="text-gray-600 dark:text-gray-400">Efficiency Score</p>
-                    <p className="text-xl font-bold text-gray-900 dark:text-white">
-                      {data.comparison.bestPerforming.efficiencyScore}/100
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-gray-600 dark:text-gray-400">Completion Rate</p>
-                    <p className="text-xl font-bold text-gray-900 dark:text-white">
-                      {data.comparison.bestPerforming.completionRate}%
-                    </p>
-                  </div>
+
+              {d.services.length > 1 && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <Standout tone="brand" icon={<Award />} title="Top performer" s={d.comparison.bestPerforming} />
+                  <Standout tone="signal" icon={<TrendingDown />} title="Needs attention" s={d.comparison.worstPerforming} />
                 </div>
-              </div>
-            </motion.div>
+              )}
 
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-              className="bg-gradient-to-br from-red-500/10 to-red-600/5 border border-red-500/20 rounded-xl p-6"
-            >
-              <div className="flex items-center gap-3 mb-4">
-                <TrendingDown className="w-8 h-8 text-red-500" />
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Needs Improvement
-                </h3>
-              </div>
-              <div className="space-y-3">
-                <h4 className="text-2xl font-bold text-red-600">
-                  {data.comparison.worstPerforming.serviceName}
-                </h4>
-                <div className="grid grid-cols-2 gap-4 text-sm">
-                  <div>
-                    <p className="text-gray-600 dark:text-gray-400">Efficiency Score</p>
-                    <p className="text-xl font-bold text-gray-900 dark:text-white">
-                      {data.comparison.worstPerforming.efficiencyScore}/100
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-gray-600 dark:text-gray-400">No-Show Rate</p>
-                    <p className="text-xl font-bold text-gray-900 dark:text-white">
-                      {data.comparison.worstPerforming.noShowRate}%
-                    </p>
-                  </div>
+              <Panel
+                title={`${m.label} by service`}
+                description={`Top ${chart.length}, ${m.unit === '%' ? 'percent' : 'minutes'}`}
+                actions={<Segmented<Metric> size="sm" value={metric} onChange={setMetric} options={METRICS.map((x) => ({ value: x.value, label: x.label }))} />}
+              >
+                <EnhancedBarChart data={chart} xKey="name" yKeys={[{ key: 'value', name: `${m.label} (${m.unit})`, color: '' }]} layout="vertical" height={Math.max(200, chart.length * 36)} showLegend={false} showValues />
+              </Panel>
+
+              <Panel title="All services" description="Click a column to sort" flush>
+                <div className={tableCls.wrap}>
+                  <table className={cn(tableCls.table, 'min-w-[880px]')}>
+                    <thead className={tableCls.thead}>
+                      <tr>
+                        <th className={tableCls.th}>Service</th>
+                        {th('totalTokens', 'Tokens')}
+                        {th('completedTokens', 'Served')}
+                        {th('noShowTokens', 'No-shows')}
+                        {th('averageWaitTime', 'Avg. wait')}
+                        {th('averageServiceTime', 'Service')}
+                        {th('capacityUtilization', 'Utilization')}
+                        {th('efficiencyScore', 'Efficiency', false)}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((s) => (
+                        <tr key={s.serviceId} className={tableCls.tr}>
+                          <td className={cn(tableCls.td, 'font-medium text-ink-900')}>{s.serviceName}</td>
+                          <td className={cn(tableCls.td, 'tabular text-right')}>{s.totalTokens}</td>
+                          <td className={cn(tableCls.td, 'tabular text-right')}>
+                            {s.completedTokens} <span className="text-xs text-ink-400">({Math.round(s.completionRate)}%)</span>
+                          </td>
+                          <td className={cn(tableCls.td, 'tabular text-right', s.noShowRate >= 15 && 'text-danger-600')}>
+                            {s.noShowTokens} <span className="text-xs text-ink-400">({Math.round(s.noShowRate)}%)</span>
+                          </td>
+                          <td className={cn(tableCls.td, 'tabular text-right')}>{round1(s.averageWaitTime)} min</td>
+                          <td className={cn(tableCls.td, 'tabular text-right')}>{round1(s.averageServiceTime)} min</td>
+                          <td className={cn(tableCls.td, 'tabular text-right')}>{Math.round(s.capacityUtilization)}%</td>
+                          <td className={cn(tableCls.td, 'w-44')}>
+                            <div className="flex items-center gap-2">
+                              <Meter value={s.efficiencyScore} tone={s.efficiencyScore >= 75 ? 'brand' : s.efficiencyScore >= 50 ? 'signal' : 'danger'} />
+                              <span className="tabular w-8 text-right text-xs font-semibold text-ink-800">{Math.round(s.efficiencyScore)}</span>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              </div>
-            </motion.div>
-          </div>
-        )}
+              </Panel>
+            </>
+          )}
+        </AnalyticsGate>
+      </PageBody>
+    </>
+  )
+}
 
-        {/* Average Metrics */}
-        {data?.averages && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700"
-          >
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              System-Wide Averages
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Avg Wait Time</p>
-                <p className="text-3xl font-bold text-gray-900 dark:text-white">
-                  {Math.round(data.averages.averageWaitTime * 10) / 10}
-                  <span className="text-lg text-gray-500 ml-1">min</span>
-                </p>
-              </div>
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Avg Service Time</p>
-                <p className="text-3xl font-bold text-gray-900 dark:text-white">
-                  {Math.round(data.averages.averageServiceTime * 10) / 10}
-                  <span className="text-lg text-gray-500 ml-1">min</span>
-                </p>
-              </div>
-              <div>
-                <p className="text-sm text-gray-600 dark:text-gray-400 mb-1">Avg Completion Rate</p>
-                <p className="text-3xl font-bold text-gray-900 dark:text-white">
-                  {Math.round(data.averages.averageCompletionRate * 10) / 10}
-                  <span className="text-lg text-gray-500 ml-1">%</span>
-                </p>
-              </div>
-            </div>
-          </motion.div>
-        )}
-
-        {/* Charts */}
-        <div className="space-y-6">
-          {/* Efficiency Comparison */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700"
-          >
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Service Efficiency Comparison
-            </h2>
-            <BarChart
-              data={formatComparisonData()}
-              xKey="name"
-              yKeys={[
-                { key: 'Efficiency Score', color: '#3b82f6', name: 'Efficiency Score' },
-              ]}
-              height={400}
-              layout="horizontal"
-              yAxisLabel="Score (0-100)"
-            />
-          </motion.div>
-
-          {/* Volume Breakdown */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700"
-          >
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Token Volume Breakdown
-            </h2>
-            <BarChart
-              data={formatVolumeData()}
-              xKey="name"
-              yKeys={[
-                { key: 'Total', color: '#3b82f6', name: 'Total Tokens' },
-                { key: 'Completed', color: '#10b981', name: 'Completed' },
-                { key: 'No-Shows', color: '#ef4444', name: 'No-Shows' },
-              ]}
-              height={400}
-              yAxisLabel="Token Count"
-            />
-          </motion.div>
-
-          {/* Detailed Service Table */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700"
-          >
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Detailed Service Metrics
-            </h2>
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-gray-50 dark:bg-gray-700">
-                  <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                      Service
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                      Tokens
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                      Completion
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                      No-Show
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                      Avg Wait
-                    </th>
-                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-300 uppercase tracking-wider">
-                      Efficiency
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                  {data?.services.map((service, index) => (
-                    <tr key={index} className="hover:bg-gray-50 dark:hover:bg-gray-700">
-                      <td className="px-4 py-3 text-sm font-medium text-gray-900 dark:text-white">
-                        {service.serviceName}
-                      </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
-                        {service.totalTokens}
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <span
-                          className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            service.completionRate >= 90
-                              ? 'bg-green-100 text-green-800'
-                              : service.completionRate >= 70
-                              ? 'bg-yellow-100 text-yellow-800'
-                              : 'bg-red-100 text-red-800'
-                          }`}
-                        >
-                          {service.completionRate}%
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <span
-                          className={`px-2 py-1 rounded-full text-xs font-medium ${
-                            service.noShowRate <= 5
-                              ? 'bg-green-100 text-green-800'
-                              : service.noShowRate <= 10
-                              ? 'bg-yellow-100 text-yellow-800'
-                              : 'bg-red-100 text-red-800'
-                          }`}
-                        >
-                          {service.noShowRate}%
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-400">
-                        {Math.round(service.averageWaitTime * 10) / 10} min
-                      </td>
-                      <td className="px-4 py-3 text-sm">
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 bg-gray-200 dark:bg-gray-700 rounded-full h-2">
-                            <div
-                              className="bg-blue-600 h-2 rounded-full"
-                              style={{ width: `${service.efficiencyScore}%` }}
-                            />
-                          </div>
-                          <span className="text-xs font-medium text-gray-700 dark:text-gray-300">
-                            {service.efficiencyScore}
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </motion.div>
-        </div>
+function Standout({ tone, icon, title, s }: { tone: 'brand' | 'signal'; icon: React.ReactNode; title: string; s?: ServicePerformance }) {
+  if (!s) return null
+  return (
+    <div className={cn('flex items-start gap-4 rounded-2xl border p-5', tone === 'brand' ? 'border-brand-200 bg-brand-50/60' : 'border-signal-200 bg-signal-50/60')}>
+      <span className={cn('flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-white [&_svg]:h-5 [&_svg]:w-5', tone === 'brand' ? 'bg-brand-600' : 'bg-signal-500')}>{icon}</span>
+      <div className="min-w-0">
+        <p className={cn('text-xs font-semibold uppercase tracking-wider', tone === 'brand' ? 'text-brand-700' : 'text-signal-700')}>{title}</p>
+        <p className="mt-0.5 truncate text-lg font-semibold text-ink-950">{s.serviceName}</p>
+        <p className="mt-1 text-sm text-ink-600">
+          Efficiency {Math.round(s.efficiencyScore)} · {Math.round(s.completionRate)}% served · {round1(s.averageWaitTime)} min wait
+        </p>
       </div>
     </div>
-  );
+  )
 }

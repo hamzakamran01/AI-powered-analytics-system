@@ -1,271 +1,103 @@
-'use client';
+'use client'
 
-import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
-import { ArrowLeft, Clock, AlertTriangle } from 'lucide-react';
-import Link from 'next/link';
-import BarChart from '@/components/analytics/BarChart';
-import LineChart from '@/components/analytics/LineChart';
-import DateRangePicker from '@/components/analytics/DateRangePicker';
-import analyticsService from '@/lib/api/analytics';
-import {
-  PeakHoursResponse,
-  DateRangePreset,
-  AnalyticsQuery,
-} from '@/types/analytics';
+import { CalendarDays, Clock, Lightbulb, Ticket } from 'lucide-react'
+import analyticsService from '@/lib/api/analytics'
+import EnhancedBarChart from '@/components/analytics/EnhancedBarChart'
+import { SEQUENTIAL } from '@/components/analytics/chart-kit'
+import { AnalyticsGate, AnalyticsHeader, hourLabel, round1, useAnalytics } from '@/components/staff/analytics'
+import { Kpi, PageBody, Panel } from '@/components/staff/ui'
+import { DateRangePreset } from '@/types/analytics'
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 
 export default function PeakHoursPage() {
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<PeakHoursResponse | null>(null);
-  const [query, setQuery] = useState<AnalyticsQuery>({
-    preset: DateRangePreset.LAST_30_DAYS,
-  });
+  const state = useAnalytics('peak-hours', (q) => analyticsService.getPeakHours(q), DateRangePreset.LAST_30_DAYS)
+  const d = state.data
 
-  useEffect(() => {
-    fetchPeakHours();
-  }, [query]);
+  const hours = Array.from({ length: 24 }, (_, h) => d?.hourlyDistribution.find((x) => x.hour === h) ?? { hour: h, tokenCount: 0, averageWaitTime: 0, averageServiceTime: 0, completionRate: 0 })
+  const max = Math.max(1, ...hours.map((h) => h.tokenCount))
+  const total = hours.reduce((s, h) => s + h.tokenCount, 0)
+  const peak = d ? hours[d.peakHour] : undefined
+  const busyHours = hours.filter((h) => h.tokenCount > 0)
+  const quietest = busyHours.length ? busyHours.reduce((a, b) => (b.tokenCount < a.tokenCount ? b : a)) : undefined
 
-  const fetchPeakHours = async () => {
-    try {
-      setLoading(true);
-      const response = await analyticsService.getPeakHours(query);
-      setData(response);
-    } catch (err) {
-    } finally {
-      setLoading(false);
-    }
-  };
+  const hourly = hours.filter((h) => h.hour >= 6 && h.hour <= 22).map((h) => ({ hour: hourLabel(h.hour), tokens: h.tokenCount }))
+  const daily = (d?.dailyDistribution ?? [])
+    .slice()
+    .sort((a, b) => ((a.dayOfWeek + 6) % 7) - ((b.dayOfWeek + 6) % 7))
+    .map((x) => ({ day: x.dayName.slice(0, 3), tokens: x.tokenCount }))
 
-  const formatHourlyData = () => {
-    if (!data?.hourlyDistribution) return [];
-
-    return data.hourlyDistribution.map((hour) => ({
-      hour: `${hour.hour}:00`,
-      'Tokens': hour.tokenCount,
-      'Avg Wait (min)': Math.round(hour.averageWaitTime * 10) / 10,
-    }));
-  };
-
-  const formatDailyData = () => {
-    if (!data?.dailyDistribution) return [];
-
-    return data.dailyDistribution.map((day) => ({
-      day: day.dayName.substring(0, 3),
-      'Tokens': day.tokenCount,
-      'Avg Wait (min)': Math.round(day.averageWaitTime * 10) / 10,
-    }));
-  };
-
-  if (loading && !data) {
-    return (
-      <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 p-8">
-        <div className="max-w-7xl mx-auto">
-          <div className="animate-pulse space-y-8">
-            <div className="h-12 bg-gray-200 dark:bg-gray-700 rounded-lg w-1/3"></div>
-            <div className="grid grid-cols-1 gap-6">
-              {[...Array(3)].map((_, i) => (
-                <div key={i} className="h-96 bg-gray-200 dark:bg-gray-700 rounded-xl"></div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const shade = (n: number) => (n === 0 ? '#F7F8FA' : SEQUENTIAL[Math.min(SEQUENTIAL.length - 1, Math.floor((n / max) * (SEQUENTIAL.length - 1)))])
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 dark:from-gray-900 dark:to-gray-800 p-8">
-      <div className="max-w-7xl mx-auto space-y-8">
-        {/* Header */}
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-        >
-          <Link
-            href="/admin/analytics"
-            className="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 mb-4"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back to Dashboard
-          </Link>
-          <h1 className="text-4xl font-bold text-gray-900 dark:text-white mb-2">
-            Peak Hours Analysis
-          </h1>
-          <p className="text-gray-600 dark:text-gray-400">
-            Identify busy periods and optimize resource allocation
-          </p>
-        </motion.div>
-
-        {/* Date Range Filter */}
-        <DateRangePicker value={query} onChange={setQuery} />
-
-        {/* Peak Hour Summary */}
-        {data && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="bg-gradient-to-br from-purple-500/10 to-purple-600/5 border border-purple-500/20 rounded-xl p-6"
-            >
-              <div className="flex items-center gap-3 mb-3">
-                <Clock className="w-8 h-8 text-purple-500" />
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Peak Hour
-                </h3>
+    <>
+      <AnalyticsHeader title="Peak hours" description="When visitors arrive — use it to plan staffing." state={state} />
+      <PageBody>
+        <AnalyticsGate state={state}>
+          {d && (
+            <>
+              <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+                <Kpi label="Busiest hour" value={peak ? hourLabel(peak.hour) : '—'} icon={<Clock />} accent="signal" hint={peak ? `${peak.tokenCount} tokens · ${round1(peak.averageWaitTime)} min wait` : undefined} />
+                <Kpi label="Busiest day" value={d.peakDay != null ? DAYS[d.peakDay] : '—'} icon={<CalendarDays />} />
+                <Kpi label="Quietest active hour" value={quietest ? hourLabel(quietest.hour) : '—'} hint={quietest ? `${quietest.tokenCount} tokens` : undefined} />
+                <Kpi label="Tokens in period" value={total.toLocaleString()} icon={<Ticket />} />
               </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-bold text-purple-600">
-                  {data.peakHour}:00
-                </span>
-                <span className="text-gray-600 dark:text-gray-400">- {data.peakHour + 1}:00</span>
+
+              {/* 24h heat strip — sequential single hue */}
+              <Panel title="Arrivals by hour" description="Darker means busier · hover for detail">
+                <div className="grid grid-cols-12 gap-1 sm:grid-cols-[repeat(24,minmax(0,1fr))]">
+                  {hours.map((h) => (
+                    <div key={h.hour} className="group relative">
+                      <div
+                        className="h-12 rounded-md ring-1 ring-inset ring-ink-900/5 transition-transform group-hover:scale-y-110 sm:h-16"
+                        style={{ background: shade(h.tokenCount) }}
+                        aria-label={`${hourLabel(h.hour)}: ${h.tokenCount} tokens`}
+                      />
+                      <p className="mt-1 text-center text-[10px] text-ink-400">{h.hour % 3 === 0 ? hourLabel(h.hour) : ' '}</p>
+                      <div className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 hidden w-36 -translate-x-1/2 rounded-lg border border-ink-200 bg-white p-2 text-xs shadow-raised group-hover:block">
+                        <p className="font-semibold text-ink-900">
+                          {hourLabel(h.hour)} – {hourLabel((h.hour + 1) % 24)}
+                        </p>
+                        <p className="tabular text-ink-600">{h.tokenCount} tokens</p>
+                        <p className="tabular text-ink-600">{round1(h.averageWaitTime)} min avg wait</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4 flex items-center justify-end gap-2 text-[11px] text-ink-500">
+                  Fewer
+                  {SEQUENTIAL.map((c) => (
+                    <span key={c} className="h-2.5 w-5 rounded-sm" style={{ background: c }} />
+                  ))}
+                  More
+                </div>
+              </Panel>
+
+              <div className="grid gap-6 xl:grid-cols-[1.6fr_1fr]">
+                <Panel title="Tokens per hour" description="6am – 10pm">
+                  <EnhancedBarChart data={hourly} xKey="hour" yKeys={[{ key: 'tokens', name: 'Tokens', color: '' }]} height={260} showLegend={false} />
+                </Panel>
+                <Panel title="By day of week">
+                  <EnhancedBarChart data={daily} xKey="day" yKeys={[{ key: 'tokens', name: 'Tokens', color: '' }]} height={260} showLegend={false} />
+                </Panel>
               </div>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
-                Highest token volume during this hour
-              </p>
-            </motion.div>
 
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1 }}
-              className="bg-gradient-to-br from-blue-500/10 to-blue-600/5 border border-blue-500/20 rounded-xl p-6"
-            >
-              <div className="flex items-center gap-3 mb-3">
-                <Clock className="w-8 h-8 text-blue-500" />
-                <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                  Busiest Day
-                </h3>
-              </div>
-              <div className="flex items-baseline gap-2">
-                <span className="text-4xl font-bold text-blue-600">
-                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][data.peakDay]}
-                </span>
-              </div>
-              <p className="text-sm text-gray-600 dark:text-gray-400 mt-2">
-                Highest traffic on this day of the week
-              </p>
-            </motion.div>
-          </div>
-        )}
-
-        {/* Recommendations */}
-        {data?.recommendations && data.recommendations.length > 0 && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-xl p-6"
-          >
-            <div className="flex items-center gap-3 mb-4">
-              <AlertTriangle className="w-6 h-6 text-yellow-600" />
-              <h3 className="text-lg font-semibold text-gray-900 dark:text-white">
-                Recommendations
-              </h3>
-            </div>
-            <ul className="space-y-2">
-              {data.recommendations.map((recommendation, index) => (
-                <li
-                  key={index}
-                  className="flex items-start gap-2 text-gray-700 dark:text-gray-300"
-                >
-                  <span className="text-yellow-600 mt-1">•</span>
-                  <span>{recommendation}</span>
-                </li>
-              ))}
-            </ul>
-          </motion.div>
-        )}
-
-        {/* Charts */}
-        <div className="space-y-6">
-          {/* Hourly Distribution */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700"
-          >
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Hourly Token Distribution (24-Hour View)
-            </h2>
-            <BarChart
-              data={formatHourlyData()}
-              xKey="hour"
-              yKeys={[
-                { key: 'Tokens', color: '#3b82f6', name: 'Token Count' },
-              ]}
-              height={400}
-              xAxisLabel="Hour of Day"
-              yAxisLabel="Tokens"
-            />
-          </motion.div>
-
-          {/* Hourly Wait Times */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700"
-          >
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Average Wait Time by Hour
-            </h2>
-            <LineChart
-              data={formatHourlyData()}
-              xKey="hour"
-              yKeys={[
-                { key: 'Avg Wait (min)', color: '#f59e0b', name: 'Avg Wait Time' },
-              ]}
-              height={400}
-              xAxisLabel="Hour of Day"
-              yAxisLabel="Minutes"
-            />
-          </motion.div>
-
-          {/* Daily Distribution */}
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            className="bg-white dark:bg-gray-800 rounded-xl p-6 border border-gray-200 dark:border-gray-700"
-          >
-            <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-4">
-              Day of Week Distribution
-            </h2>
-            <BarChart
-              data={formatDailyData()}
-              xKey="day"
-              yKeys={[
-                { key: 'Tokens', color: '#10b981', name: 'Token Count' },
-              ]}
-              height={350}
-              xAxisLabel="Day of Week"
-              yAxisLabel="Tokens"
-            />
-          </motion.div>
-        </div>
-
-        {/* Insights */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-gradient-to-r from-purple-50 to-blue-50 dark:from-purple-900/20 dark:to-blue-900/20 rounded-xl p-6 border border-purple-200 dark:border-purple-800"
-        >
-          <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-3">
-            How to Use This Data
-          </h3>
-          <ul className="space-y-2 text-gray-700 dark:text-gray-300">
-            <li className="flex items-start gap-2">
-              <span className="text-purple-500 mt-1">•</span>
-              <span>Schedule more staff during peak hours to reduce wait times</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-blue-500 mt-1">•</span>
-              <span>Consider adjusting service hours based on demand patterns</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <span className="text-green-500 mt-1">•</span>
-              <span>Promote off-peak hours through incentives to balance load</span>
-            </li>
-          </ul>
-        </motion.div>
-      </div>
-    </div>
-  );
+              {d.recommendations?.length > 0 && (
+                <Panel title="Recommendations" description="Generated from this period’s patterns">
+                  <ul className="grid gap-3 md:grid-cols-2">
+                    {d.recommendations.map((r, i) => (
+                      <li key={i} className="flex gap-3 rounded-xl border border-ink-200 bg-ink-50/50 p-4 text-sm text-ink-700">
+                        <Lightbulb className="mt-0.5 h-4 w-4 shrink-0 text-signal-600" />
+                        {r}
+                      </li>
+                    ))}
+                  </ul>
+                </Panel>
+              )}
+            </>
+          )}
+        </AnalyticsGate>
+      </PageBody>
+    </>
+  )
 }

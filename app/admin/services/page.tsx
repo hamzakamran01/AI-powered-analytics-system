@@ -1,496 +1,567 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-import { motion, AnimatePresence } from 'framer-motion'
-import { adminAPI, servicesAPI } from '@/lib/api'
-import { Service } from '@/types'
+import { useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Building2, Crosshair, MapPin, MoreHorizontal, Pencil, Plus, Trash2 } from 'lucide-react'
 import { toast } from 'sonner'
-import {
-  Building2,
-  Plus,
-  Edit2,
-  Trash2,
-  Search,
-  Filter,
-  MapPin,
-  Clock,
-  DollarSign,
-  ToggleLeft,
-  ToggleRight,
-  ArrowLeft,
-  Save,
-  X,
-  Eye,
-  Ticket,
-} from 'lucide-react'
+import { adminAPI } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/primitives'
+import { Dialog } from '@/components/ui/dialog'
+import { Field, inputCls, Kpi, Meter, PageBody, PageHeader, Panel, SearchInput, Segmented, tableCls } from '@/components/staff/ui'
+import { apiErrorMessage, formatDistance, formatSeconds } from '@/lib/queue'
+import { cn } from '@/lib/utils'
+
+/**
+ * Field contract with CreateServiceDto / UpdateServiceDto:
+ *   estimatedServiceTime → MINUTES on write (server stores seconds)
+ *   presenceGraceTime, counterReachTime → seconds (min 30)
+ *   geofenceRadius → metres (min 10)
+ */
+interface FormState {
+  name: string
+  description: string
+  address: string
+  latitude: string
+  longitude: string
+  geofenceRadius: string
+  maxDailyTokens: string
+  maxConcurrentTokens: string
+  estimatedServiceTime: string // minutes
+  counterReachTime: string // seconds
+  presenceGraceTime: string // seconds
+  isActive: boolean
+}
+
+const EMPTY: FormState = {
+  name: '',
+  description: '',
+  address: '',
+  latitude: '',
+  longitude: '',
+  geofenceRadius: '100',
+  maxDailyTokens: '200',
+  maxConcurrentTokens: '50',
+  estimatedServiceTime: '5',
+  counterReachTime: '120',
+  presenceGraceTime: '120',
+  isActive: true,
+}
+
+type Filter = 'all' | 'active' | 'inactive'
 
 export default function AdminServicesPage() {
-  const router = useRouter()
-  const [services, setServices] = useState<Service[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all')
-  const [showModal, setShowModal] = useState(false)
-  const [editingService, setEditingService] = useState<Service | null>(null)
+  const queryClient = useQueryClient()
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
+  const [editing, setEditing] = useState<any | null>(null)
+  const [formOpen, setFormOpen] = useState(false)
+  const [form, setForm] = useState<FormState>(EMPTY)
+  const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({})
+  const [saving, setSaving] = useState(false)
+  const [deleting, setDeleting] = useState<any | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [toggling, setToggling] = useState<string | null>(null)
+  const [menu, setMenu] = useState<string | null>(null)
 
-  // Form state
-  const [formData, setFormData] = useState({
-    name: '',
-    description: '',
-    category: '',
-    location: '',
-    latitude: 0,
-    longitude: 0,
-    operatingHours: '',
-    avgServiceTime: 15,
-    maxQueueSize: 100,
-    presenceCheckRadius: 500,
-    presenceCheckInterval: 300,
+  const services = useQuery<any[]>({
+    queryKey: ['admin', 'services'],
+    queryFn: async () => (await adminAPI.getServices()).data,
+    refetchInterval: 30_000,
   })
-
-  useEffect(() => {
-    const adminToken = localStorage.getItem('adminAccessToken')
-    if (!adminToken) {
-      router.push('/admin/login')
-      return
-    }
-    fetchServices()
-  }, [])
-
-  const fetchServices = async () => {
-    try {
-      setLoading(true)
-      const response = await servicesAPI.getAll()
-      setServices(response.data)
-    } catch (error: any) {
-      toast.error('Failed to load services')
-      if (error.response?.status === 401) {
-        router.push('/admin/login')
-      }
-    } finally {
-      setLoading(false)
-    }
+  const list = services.data ?? []
+  const reload = () => {
+    queryClient.invalidateQueries({ queryKey: ['admin', 'services'] })
+    queryClient.invalidateQueries({ queryKey: ['services'] })
   }
 
-  const handleCreate = () => {
-    setEditingService(null)
-    setFormData({
-      name: '',
-      description: '',
-      category: '',
-      location: '',
-      latitude: 0,
-      longitude: 0,
-      operatingHours: '9:00 AM - 5:00 PM',
-      avgServiceTime: 15,
-      maxQueueSize: 100,
-      presenceCheckRadius: 500,
-      presenceCheckInterval: 300,
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return list
+      .filter((s) => (filter === 'all' ? true : filter === 'active' ? s.isActive : !s.isActive))
+      .filter((s) => !q || [s.name, s.description, s.address].some((f: string) => f?.toLowerCase().includes(q)))
+  }, [list, query, filter])
+
+  const open = list.filter((s) => s.isActive)
+  const waiting = open.reduce((n, s) => n + (s._count?.tokens ?? 0), 0)
+  const capacity = open.reduce((n, s) => n + (s.maxConcurrentTokens ?? 0), 0)
+
+  /* ---------------------------------------------------------------- form */
+  const openCreate = () => {
+    setEditing(null)
+    setForm(EMPTY)
+    setErrors({})
+    setFormOpen(true)
+  }
+  const openEdit = (s: any) => {
+    setEditing(s)
+    setForm({
+      name: s.name ?? '',
+      description: s.description ?? '',
+      address: s.address ?? '',
+      latitude: String(s.latitude ?? ''),
+      longitude: String(s.longitude ?? ''),
+      geofenceRadius: String(s.geofenceRadius ?? 100),
+      maxDailyTokens: String(s.maxDailyTokens ?? 200),
+      maxConcurrentTokens: String(s.maxConcurrentTokens ?? 50),
+      estimatedServiceTime: String(Math.max(1, Math.round((s.estimatedServiceTime ?? 300) / 60))),
+      counterReachTime: String(s.counterReachTime ?? 120),
+      presenceGraceTime: String(s.presenceGraceTime ?? 120),
+      isActive: !!s.isActive,
     })
-    setShowModal(true)
+    setErrors({})
+    setFormOpen(true)
+  }
+  const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    setForm((f) => ({ ...f, [k]: e.target.value }))
+    if (errors[k]) setErrors((x) => ({ ...x, [k]: undefined }))
   }
 
-  const handleEdit = (service: Service) => {
-    setEditingService(service)
-    setFormData({
-      name: service.name,
-      description: service.description || '',
-      category: '',
-      location: service.address || '',
-      latitude: service.latitude || 0,
-      longitude: service.longitude || 0,
-      operatingHours: '9:00 AM - 5:00 PM',
-      avgServiceTime: service.estimatedServiceTime || 15,
-      maxQueueSize: service.maxConcurrentTokens || 100,
-      presenceCheckRadius: service.geofenceRadius || 500,
-      presenceCheckInterval: service.presenceGraceTime || 300,
-    })
-    setShowModal(true)
+  const validate = () => {
+    const e: Partial<Record<keyof FormState, string>> = {}
+    const num = (k: keyof FormState, min: number, label: string, opts: { int?: boolean; max?: number } = {}) => {
+      const v = Number(form[k])
+      if (form[k] === '' || !Number.isFinite(v)) e[k] = `${label} is required`
+      else if (v < min) e[k] = `Must be at least ${min}`
+      else if (opts.max != null && v > opts.max) e[k] = `Must be at most ${opts.max}`
+      else if (opts.int && !Number.isInteger(v)) e[k] = 'Use a whole number'
+    }
+    if (!form.name.trim()) e.name = 'Name is required'
+    num('latitude', -90, 'Latitude', { max: 90 })
+    num('longitude', -180, 'Longitude', { max: 180 })
+    num('geofenceRadius', 10, 'Radius', { int: true })
+    num('maxDailyTokens', 1, 'Daily limit', { int: true })
+    num('maxConcurrentTokens', 1, 'Queue capacity', { int: true })
+    num('estimatedServiceTime', 1, 'Service time', { int: true })
+    num('counterReachTime', 30, 'Reach time', { int: true })
+    num('presenceGraceTime', 30, 'Grace period', { int: true })
+    if (!e.maxConcurrentTokens && !e.maxDailyTokens && Number(form.maxConcurrentTokens) > Number(form.maxDailyTokens))
+      e.maxConcurrentTokens = 'Can’t exceed the daily limit'
+    setErrors(e)
+    return Object.keys(e).length === 0
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-
+  const save = async () => {
+    if (!validate()) return
+    const payload = {
+      name: form.name.trim(),
+      description: form.description.trim() || undefined,
+      address: form.address.trim() || undefined,
+      latitude: Number(form.latitude),
+      longitude: Number(form.longitude),
+      geofenceRadius: Number(form.geofenceRadius),
+      maxDailyTokens: Number(form.maxDailyTokens),
+      maxConcurrentTokens: Number(form.maxConcurrentTokens),
+      estimatedServiceTime: Number(form.estimatedServiceTime),
+      counterReachTime: Number(form.counterReachTime),
+      presenceGraceTime: Number(form.presenceGraceTime),
+    }
+    setSaving(true)
     try {
-      if (editingService) {
-        await adminAPI.updateService(editingService.id, formData)
-        toast.success('Service updated successfully')
+      if (editing) {
+        await adminAPI.updateService(editing.id, { ...payload, isActive: form.isActive })
+        toast.success(`${payload.name} updated`)
       } else {
-        await adminAPI.createService(formData)
-        toast.success('Service created successfully')
+        const created = await adminAPI.createService(payload)
+        if (!form.isActive && created.data?.id) await adminAPI.updateService(created.data.id, { isActive: false })
+        toast.success(`${payload.name} created`)
       }
-      setShowModal(false)
-      fetchServices()
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Operation failed')
+      setFormOpen(false)
+      reload()
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Couldn’t save the service.'))
+    } finally {
+      setSaving(false)
     }
   }
 
-  const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}"? This action cannot be undone.`)) {
-      return
-    }
-
-    try {
-      await adminAPI.deleteService(id)
-      toast.success('Service deleted successfully')
-      fetchServices()
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to delete service')
-    }
-  }
-
-  const handleToggleStatus = async (service: Service) => {
-    try {
-      await adminAPI.updateService(service.id, { isActive: !service.isActive })
-      toast.success(`Service ${!service.isActive ? 'activated' : 'deactivated'}`)
-      fetchServices()
-    } catch (error: any) {
-      toast.error('Failed to update service status')
-    }
-  }
-
-  const filteredServices = services.filter((service) => {
-    const matchesSearch =
-      service.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      service.description?.toLowerCase().includes(searchQuery.toLowerCase())
-
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'active' && service.isActive) ||
-      (statusFilter === 'inactive' && !service.isActive)
-
-    return matchesSearch && matchesStatus
-  })
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50">
-        <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center">
-          <div className="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-gray-600 font-medium">Loading services...</p>
-        </motion.div>
-      </div>
+  const useMyLocation = () => {
+    if (!navigator.geolocation) return toast.error('Location isn’t available in this browser')
+    navigator.geolocation.getCurrentPosition(
+      (p) => {
+        setForm((f) => ({ ...f, latitude: p.coords.latitude.toFixed(6), longitude: p.coords.longitude.toFixed(6) }))
+        setErrors((x) => ({ ...x, latitude: undefined, longitude: undefined }))
+      },
+      () => toast.error('Couldn’t read your location'),
+      { enableHighAccuracy: true, timeout: 10_000 }
     )
   }
 
+  const toggle = async (s: any) => {
+    setToggling(s.id)
+    try {
+      await adminAPI.updateService(s.id, { isActive: !s.isActive })
+      toast.success(`${s.name} ${s.isActive ? 'closed' : 'opened'}`)
+      reload()
+    } catch (err) {
+      toast.error(apiErrorMessage(err))
+    } finally {
+      setToggling(null)
+    }
+  }
+
+  const confirmDelete = async () => {
+    if (!deleting) return
+    setDeleteBusy(true)
+    try {
+      await adminAPI.deleteService(deleting.id)
+      toast.success(`${deleting.name} deleted`)
+      setDeleting(null)
+      reload()
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Couldn’t delete the service.'))
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
+  /* ---------------------------------------------------------------- render */
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-blue-600 via-purple-600 to-indigo-600 shadow-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => router.push('/admin')}
-                className="w-10 h-10 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors"
-              >
-                <ArrowLeft className="w-5 h-5 text-white" />
-              </button>
-              <div>
-                <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-                  <Building2 className="w-7 h-7" />
-                  Services Management
-                </h1>
-                <p className="text-blue-100 text-sm">Create, edit, and manage all services</p>
-              </div>
-            </div>
-
-            <motion.button
-              whileHover={{ scale: 1.05 }}
-              whileTap={{ scale: 0.95 }}
-              onClick={handleCreate}
-              className="flex items-center gap-2 bg-white text-blue-600 px-6 py-3 rounded-xl font-bold shadow-lg hover:shadow-xl transition-all"
-            >
-              <Plus className="w-5 h-5" />
-              Create Service
-            </motion.button>
-          </div>
+    <>
+      <PageHeader
+        eyebrow="Manage"
+        title="Services"
+        description="Counters visitors can queue for — capacity, timing and presence rules."
+        actions={
+          <Button onClick={openCreate}>
+            <Plus className="h-4 w-4" /> New service
+          </Button>
+        }
+      />
+      <PageBody>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Kpi label="Open services" value={`${open.length}`} unit={`of ${list.length}`} loading={services.isLoading} accent="brand" />
+          <Kpi label="Waiting now" value={waiting} loading={services.isLoading} />
+          <Kpi label="Live capacity used" value={capacity ? `${Math.round((waiting / capacity) * 100)}` : '0'} unit="%" loading={services.isLoading} />
+          <Kpi label="Closed" value={list.length - open.length} loading={services.isLoading} />
         </div>
-      </div>
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Search and Filter */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6 mb-8"
-        >
-          <div className="flex flex-col sm:flex-row gap-4">
-            <div className="flex-1 relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-              <input
-                type="text"
-                placeholder="Search services by name or category..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent transition-all"
+        <Panel
+          flush
+          title="All services"
+          actions={
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+              <Segmented<Filter>
+                size="sm"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: 'All', count: list.length },
+                  { value: 'active', label: 'Open', count: open.length },
+                  { value: 'inactive', label: 'Closed', count: list.length - open.length },
+                ]}
               />
+              <SearchInput value={query} onChange={setQuery} placeholder="Search services" className="sm:w-56" />
             </div>
-
-            <div className="flex gap-2">
-              <button
-                onClick={() => setStatusFilter('all')}
-                className={`px-4 py-2 rounded-lg font-semibold transition-all ${statusFilter === 'all'
-                  ? 'bg-gradient-to-r from-blue-500 to-purple-500 text-white shadow-lg'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  }`}
-              >
-                All
-              </button>
-              <button
-                onClick={() => setStatusFilter('active')}
-                className={`px-4 py-2 rounded-lg font-semibold transition-all ${statusFilter === 'active'
-                  ? 'bg-gradient-to-r from-green-500 to-emerald-500 text-white shadow-lg'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  }`}
-              >
-                Active
-              </button>
-              <button
-                onClick={() => setStatusFilter('inactive')}
-                className={`px-4 py-2 rounded-lg font-semibold transition-all ${statusFilter === 'inactive'
-                  ? 'bg-gradient-to-r from-red-500 to-red-600 text-white shadow-lg'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                  }`}
-              >
-                Inactive
-              </button>
+          }
+        >
+          {services.isLoading ? (
+            <div className="space-y-2 p-5">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <div key={i} className="skeleton h-14 w-full" />
+              ))}
             </div>
-          </div>
-        </motion.div>
-
-        {/* Services Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <AnimatePresence>
-            {filteredServices.map((service, index) => (
-              <motion.div
-                key={service.id}
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.9 }}
-                transition={{ delay: index * 0.05 }}
-                className="bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden hover:shadow-2xl transition-all"
-              >
-                <div className={`h-2 ${service.isActive ? 'bg-gradient-to-r from-green-500 to-emerald-500' : 'bg-gray-300'}`}></div>
-
-                <div className="p-6">
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex-1">
-                      <h3 className="text-xl font-bold text-gray-900 mb-1">{service.name}</h3>
-                      <p className="text-gray-500 text-sm">{service.description || 'No description'}</p>
-                    </div>
-                    <button
-                      onClick={() => handleToggleStatus(service)}
-                      className="flex-shrink-0"
-                    >
-                      {service.isActive ? (
-                        <ToggleRight className="w-12 h-12 text-green-500 hover:text-green-600 transition-colors" />
-                      ) : (
-                        <ToggleLeft className="w-12 h-12 text-gray-400 hover:text-gray-500 transition-colors" />
-                      )}
-                    </button>
-                  </div>
-
-                  <p className="text-gray-600 text-sm mb-4 line-clamp-2">{service.description}</p>
-
-                  <div className="grid grid-cols-2 gap-3 mb-4">
-                    <div className="flex items-center gap-2 text-gray-600 text-sm">
-                      <MapPin className="w-4 h-4" />
-                      <span>{service.address || 'No location'}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600 text-sm">
-                      <Clock className="w-4 h-4" />
-                      <span>{service.estimatedServiceTime} min</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600 text-sm">
-                      <Ticket className="w-4 h-4" />
-                      <span>Max: {service.maxConcurrentTokens}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-gray-600 text-sm">
-                      <Eye className="w-4 h-4" />
-                      <span>{service.geofenceRadius}m</span>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-2 pt-4 border-t border-gray-100">
-                    <button
-                      onClick={() => handleEdit(service)}
-                      className="flex-1 flex items-center justify-center gap-2 bg-blue-500 hover:bg-blue-600 text-white px-4 py-2 rounded-lg font-semibold transition-colors"
-                    >
-                      <Edit2 className="w-4 h-4" />
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => handleDelete(service.id, service.name)}
-                      className="flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg font-semibold transition-colors"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-
-          {filteredServices.length === 0 && (
-            <div className="col-span-full text-center py-12">
-              <Building2 className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-              <p className="text-gray-500 text-lg font-medium">No services found</p>
-              <p className="text-gray-400 mt-2">
-                {searchQuery || statusFilter !== 'all' ? 'Try adjusting your filters' : 'Create your first service'}
-              </p>
+          ) : services.isError ? (
+            <div className="p-10 text-center text-sm">
+              <p className="font-medium text-ink-900">Couldn’t load services</p>
+              <p className="mt-1 text-ink-500">{apiErrorMessage(services.error)}</p>
+              <Button className="mt-4" size="sm" variant="secondary" onClick={() => services.refetch()}>
+                Try again
+              </Button>
             </div>
-          )}
-        </div>
-      </div>
-
-      {/* Create/Edit Modal */}
-      <AnimatePresence>
-        {showModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden"
-            >
-              <div className="bg-gradient-to-r from-blue-600 to-purple-600 px-6 py-4 flex items-center justify-between">
-                <h2 className="text-2xl font-bold text-white">
-                  {editingService ? 'Edit Service' : 'Create New Service'}
-                </h2>
-                <button
-                  onClick={() => setShowModal(false)}
-                  className="w-8 h-8 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors"
-                >
-                  <X className="w-5 h-5 text-white" />
-                </button>
+          ) : visible.length === 0 ? (
+            <div className="flex flex-col items-center px-6 py-14 text-center">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-ink-200 text-ink-400">
+                <Building2 className="h-5 w-5" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-ink-900">{list.length ? 'No matching services' : 'No services yet'}</p>
+              <p className="mt-1 text-sm text-ink-500">{list.length ? 'Try another search or filter.' : 'Create your first counter to start issuing tokens.'}</p>
+              {!list.length && (
+                <Button className="mt-4" size="sm" onClick={openCreate}>
+                  <Plus className="h-4 w-4" /> New service
+                </Button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className={cn(tableCls.wrap, 'hidden md:block')}>
+                <table className={tableCls.table}>
+                  <thead className={tableCls.thead}>
+                    <tr>
+                      <th className={tableCls.th}>Service</th>
+                      <th className={tableCls.th}>Status</th>
+                      <th className={tableCls.th}>Queue</th>
+                      <th className={tableCls.th}>Per visit</th>
+                      <th className={tableCls.th}>Presence</th>
+                      <th className={tableCls.th}>Daily limit</th>
+                      <th className={cn(tableCls.th, 'text-right')}>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map((s) => {
+                      const n = s._count?.tokens ?? 0
+                      const cap = s.maxConcurrentTokens || 0
+                      return (
+                        <tr key={s.id} className={tableCls.tr}>
+                          <td className={cn(tableCls.td, 'max-w-[280px]')}>
+                            <p className="truncate font-semibold text-ink-900">{s.name}</p>
+                            <p className="flex items-center gap-1 truncate text-xs text-ink-500">
+                              {s.address ? (
+                                <>
+                                  <MapPin className="h-3 w-3 shrink-0" />
+                                  {s.address}
+                                </>
+                              ) : (
+                                s.description || '—'
+                              )}
+                            </p>
+                          </td>
+                          <td className={tableCls.td}>
+                            <StatusSwitch active={s.isActive} busy={toggling === s.id} onToggle={() => toggle(s)} />
+                          </td>
+                          <td className={cn(tableCls.td, 'w-40')}>
+                            <div className="flex justify-between text-xs">
+                              <span className="tabular font-semibold text-ink-900">{n}</span>
+                              <span className="tabular text-ink-400">/ {cap}</span>
+                            </div>
+                            <div className="mt-1.5">
+                              <Meter value={n} max={cap || 1} tone={cap && n / cap >= 1 ? 'danger' : cap && n / cap >= 0.8 ? 'signal' : 'brand'} />
+                            </div>
+                          </td>
+                          <td className={cn(tableCls.td, 'tabular whitespace-nowrap')}>{formatSeconds(s.estimatedServiceTime)}</td>
+                          <td className={cn(tableCls.td, 'whitespace-nowrap text-xs')}>
+                            <p className="tabular text-ink-800">{formatDistance(s.geofenceRadius)}</p>
+                            <p className="text-ink-500">grace {formatSeconds(s.presenceGraceTime)}</p>
+                          </td>
+                          <td className={cn(tableCls.td, 'tabular')}>{s.maxDailyTokens}</td>
+                          <td className={cn(tableCls.td, 'text-right')}>
+                            <RowMenu
+                              open={menu === s.id}
+                              onOpen={() => setMenu(menu === s.id ? null : s.id)}
+                              onClose={() => setMenu(null)}
+                              onEdit={() => openEdit(s)}
+                              onDelete={() => setDeleting(s)}
+                            />
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
               </div>
+              <ul className="divide-y divide-ink-100 md:hidden">
+                {visible.map((s) => {
+                  const n = s._count?.tokens ?? 0
+                  return (
+                    <li key={s.id} className="p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-ink-900">{s.name}</p>
+                          <p className="truncate text-xs text-ink-500">{s.address || s.description || '—'}</p>
+                        </div>
+                        <RowMenu
+                          open={menu === s.id}
+                          onOpen={() => setMenu(menu === s.id ? null : s.id)}
+                          onClose={() => setMenu(null)}
+                          onEdit={() => openEdit(s)}
+                          onDelete={() => setDeleting(s)}
+                        />
+                      </div>
+                      <div className="mt-3 flex items-center justify-between gap-3">
+                        <StatusSwitch active={s.isActive} busy={toggling === s.id} onToggle={() => toggle(s)} />
+                        <span className="tabular text-xs text-ink-600">
+                          {n}/{s.maxConcurrentTokens} waiting · {formatSeconds(s.estimatedServiceTime)}
+                        </span>
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </Panel>
+      </PageBody>
 
-              <form onSubmit={handleSubmit} className="p-6 overflow-y-auto max-h-[calc(90vh-80px)]">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="md:col-span-2">
-                    <label className="block text-gray-700 font-semibold mb-2">Service Name *</label>
-                    <input
-                      type="text"
-                      required
-                      value={formData.name}
-                      onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="e.g., Customer Support"
-                    />
-                  </div>
+      {/* Create / edit */}
+      <Dialog
+        open={formOpen}
+        onClose={() => !saving && setFormOpen(false)}
+        size="lg"
+        title={editing ? `Edit ${editing.name}` : 'New service'}
+        description="Visitors see the name, description and address when choosing where to queue."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>
+              Cancel
+            </Button>
+            <Button onClick={save} loading={saving}>
+              {editing ? 'Save changes' : 'Create service'}
+            </Button>
+          </>
+        }
+      >
+        <div className="-mx-6 max-h-[60vh] space-y-6 overflow-y-auto px-6 pb-1">
+          <FormSection title="Basics">
+            <Field label="Name" error={errors.name} className="sm:col-span-2">
+              <input className={inputCls} value={form.name} onChange={set('name')} placeholder="e.g. Passport Renewals" data-autofocus />
+            </Field>
+            <Field label="Description" hint="Optional — one short sentence." className="sm:col-span-2">
+              <textarea
+                className={cn(inputCls, 'h-20 resize-none py-2')}
+                value={form.description}
+                onChange={set('description')}
+                placeholder="What visitors can do at this counter"
+              />
+            </Field>
+            <label className="flex items-center justify-between gap-3 rounded-lg border border-ink-200 px-3 py-2.5 sm:col-span-2">
+              <span>
+                <span className="block text-sm font-medium text-ink-900">Accepting tokens</span>
+                <span className="block text-xs text-ink-500">Closed services are visible but can’t be joined.</span>
+              </span>
+              <Switch checked={form.isActive} onChange={(v) => setForm((f) => ({ ...f, isActive: v }))} />
+            </label>
+          </FormSection>
 
-                  <div className="md:col-span-2">
-                    <label className="block text-gray-700 font-semibold mb-2">Description</label>
-                    <textarea
-                      value={formData.description}
-                      onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                      rows={3}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="Service description..."
-                    />
-                  </div>
+          <FormSection title="Location & presence" action={<Button size="sm" variant="ghost" onClick={useMyLocation}><Crosshair className="h-3.5 w-3.5" /> Use my location</Button>}>
+            <Field label="Address" className="sm:col-span-2">
+              <input className={inputCls} value={form.address} onChange={set('address')} placeholder="Street, city" />
+            </Field>
+            <Field label="Latitude" error={errors.latitude}>
+              <input className={inputCls} inputMode="decimal" value={form.latitude} onChange={set('latitude')} placeholder="24.8607" />
+            </Field>
+            <Field label="Longitude" error={errors.longitude}>
+              <input className={inputCls} inputMode="decimal" value={form.longitude} onChange={set('longitude')} placeholder="67.0011" />
+            </Field>
+            <Field label="Presence radius (m)" error={errors.geofenceRadius} hint="Visitors must stay within this distance.">
+              <input className={inputCls} inputMode="numeric" value={form.geofenceRadius} onChange={set('geofenceRadius')} />
+            </Field>
+            <Field label="Presence grace (sec)" error={errors.presenceGraceTime} hint="Time allowed outside the radius.">
+              <input className={inputCls} inputMode="numeric" value={form.presenceGraceTime} onChange={set('presenceGraceTime')} />
+            </Field>
+          </FormSection>
 
-                  <div>
-                    <label className="block text-gray-700 font-semibold mb-2">Category</label>
-                    <input
-                      type="text"
-                      value={formData.category}
-                      onChange={(e) => setFormData({ ...formData, category: e.target.value })}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="e.g., Healthcare"
-                    />
-                  </div>
+          <FormSection title="Capacity & timing">
+            <Field label="Queue capacity" error={errors.maxConcurrentTokens} hint="Max people waiting at once.">
+              <input className={inputCls} inputMode="numeric" value={form.maxConcurrentTokens} onChange={set('maxConcurrentTokens')} />
+            </Field>
+            <Field label="Daily token limit" error={errors.maxDailyTokens}>
+              <input className={inputCls} inputMode="numeric" value={form.maxDailyTokens} onChange={set('maxDailyTokens')} />
+            </Field>
+            <Field label="Avg. service time (min)" error={errors.estimatedServiceTime} hint="Used for wait estimates.">
+              <input className={inputCls} inputMode="numeric" value={form.estimatedServiceTime} onChange={set('estimatedServiceTime')} />
+            </Field>
+            <Field label="Counter reach time (sec)" error={errors.counterReachTime} hint="After being called.">
+              <input className={inputCls} inputMode="numeric" value={form.counterReachTime} onChange={set('counterReachTime')} />
+            </Field>
+          </FormSection>
+        </div>
+      </Dialog>
 
-                  <div>
-                    <label className="block text-gray-700 font-semibold mb-2">Location</label>
-                    <input
-                      type="text"
-                      value={formData.location}
-                      onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="e.g., Building A, Floor 2"
-                    />
-                  </div>
+      {/* Delete */}
+      <Dialog
+        open={!!deleting}
+        onClose={() => !deleteBusy && setDeleting(null)}
+        size="sm"
+        title={`Delete ${deleting?.name ?? ''}?`}
+        description="This permanently removes the service. Consider closing it instead if you may reopen it later."
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setDeleting(null)} disabled={deleteBusy}>
+              Keep service
+            </Button>
+            {deleting?.isActive && (
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  const s = deleting
+                  setDeleting(null)
+                  await toggle(s)
+                }}
+              >
+                Close instead
+              </Button>
+            )}
+            <Button variant="danger" onClick={confirmDelete} loading={deleteBusy}>
+              Delete
+            </Button>
+          </>
+        }
+      />
+    </>
+  )
+}
 
-                  <div>
-                    <label className="block text-gray-700 font-semibold mb-2">Latitude</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={formData.latitude}
-                      onChange={(e) => setFormData({ ...formData, latitude: parseFloat(e.target.value) })}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
+/* ================================================================== */
 
-                  <div>
-                    <label className="block text-gray-700 font-semibold mb-2">Longitude</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={formData.longitude}
-                      onChange={(e) => setFormData({ ...formData, longitude: parseFloat(e.target.value) })}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
+function FormSection({ title, action, children }: { title: string; action?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <fieldset>
+      <div className="mb-3 flex items-center justify-between">
+        <legend className="text-xs font-semibold uppercase tracking-wider text-ink-400">{title}</legend>
+        {action}
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">{children}</div>
+    </fieldset>
+  )
+}
 
-                  <div>
-                    <label className="block text-gray-700 font-semibold mb-2">Avg Service Time (min) - Configuration</label>
-                    <input
-                      type="number"
-                      value={formData.avgServiceTime}
-                      onChange={(e) => setFormData({ ...formData, avgServiceTime: parseInt(e.target.value) })}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
+function Switch({ checked, onChange, disabled }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cn('relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-50', checked ? 'bg-brand-600' : 'bg-ink-300')}
+    >
+      <span className={cn('absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-all', checked ? 'left-[18px]' : 'left-0.5')} />
+    </button>
+  )
+}
 
-                  <div>
-                    <label className="block text-gray-700 font-semibold mb-2">Max Queue Size</label>
-                    <input
-                      type="number"
-                      value={formData.maxQueueSize}
-                      onChange={(e) => setFormData({ ...formData, maxQueueSize: parseInt(e.target.value) })}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
+function StatusSwitch({ active, busy, onToggle }: { active: boolean; busy: boolean; onToggle: () => void }) {
+  return (
+    <span className="inline-flex items-center gap-2">
+      <Switch checked={active} onChange={onToggle} disabled={busy} />
+      <Badge tone={active ? 'brand' : 'neutral'} dot pulse={false}>
+        {active ? 'Open' : 'Closed'}
+      </Badge>
+    </span>
+  )
+}
 
-                  <div>
-                    <label className="block text-gray-700 font-semibold mb-2">Presence Check Radius (m)</label>
-                    <input
-                      type="number"
-                      value={formData.presenceCheckRadius}
-                      onChange={(e) => setFormData({ ...formData, presenceCheckRadius: parseInt(e.target.value) })}
-                      className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                    />
-                  </div>
-
-
-                </div>
-
-                <div className="flex gap-3 mt-6 pt-6 border-t border-gray-100">
-                  <button
-                    type="button"
-                    onClick={() => setShowModal(false)}
-                    className="flex-1 px-6 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-semibold transition-colors"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="flex-1 px-6 py-3 bg-gradient-to-r from-blue-500 to-purple-500 hover:from-blue-600 hover:to-purple-600 text-white rounded-xl font-semibold shadow-lg transition-all flex items-center justify-center gap-2"
-                  >
-                    <Save className="w-5 h-5" />
-                    {editingService ? 'Update Service' : 'Create Service'}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
+function RowMenu({
+  open,
+  onOpen,
+  onClose,
+  onEdit,
+  onDelete,
+}: {
+  open: boolean
+  onOpen: () => void
+  onClose: () => void
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  return (
+    <div className="relative inline-block">
+      <Button size="icon-sm" variant="ghost" onClick={onOpen} aria-label="Service actions" aria-haspopup="menu" aria-expanded={open}>
+        <MoreHorizontal className="h-4 w-4" />
+      </Button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={onClose} />
+          <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-40 overflow-hidden rounded-xl border border-ink-200 bg-white p-1 text-left shadow-overlay">
+            <button role="menuitem" onClick={() => { onClose(); onEdit() }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-ink-700 hover:bg-ink-50">
+              <Pencil className="h-4 w-4 text-ink-400" /> Edit
+            </button>
+            <button role="menuitem" onClick={() => { onClose(); onDelete() }} className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-danger-600 hover:bg-danger-50">
+              <Trash2 className="h-4 w-4" /> Delete
+            </button>
           </div>
-        )}
-      </AnimatePresence>
+        </>
+      )}
     </div>
   )
 }

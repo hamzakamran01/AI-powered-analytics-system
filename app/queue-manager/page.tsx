@@ -1,319 +1,169 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-import { motion } from 'framer-motion'
-import { queueManagerAPI } from '@/lib/api'
+import Link from 'next/link'
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Activity, ArrowRight, CheckCircle2, Hourglass, ListOrdered, Megaphone, RefreshCw, Ticket } from 'lucide-react'
 import { toast } from 'sonner'
-import {
-  Activity,
-  Users,
-  Clock,
-  CheckCircle2,
-  LogOut,
-  RefreshCw,
-  ArrowRight,
-  Ticket,
-  TrendingUp,
-  Calendar,
-} from 'lucide-react'
+import { queueManagerAPI, servicesAPI } from '@/lib/api'
+import { useSocket } from '@/lib/socket'
+import { Button } from '@/components/ui/button'
+import { Kpi, Meter, PageBody, PageHeader, Panel } from '@/components/staff/ui'
+import { apiErrorMessage, formatWait, relativeTime } from '@/lib/queue'
+import { cn } from '@/lib/utils'
 
-interface DashboardStats {
-  activeTokens: number
-  completedToday: number
-  totalTokens: number
-  avgWaitTime: number
-}
+export default function QueueManagerOverview() {
+  const queryClient = useQueryClient()
+  const { socket } = useSocket()
+  const [name, setName] = useState('')
+  const [calling, setCalling] = useState<string | null>(null)
 
-interface RecentActivity {
-  id: string
-  type: string
-  message: string
-  timestamp: string
-  severity: 'info' | 'warning' | 'error' | 'success'
-}
+  useEffect(() => setName(localStorage.getItem('queueManagerName') ?? ''), [])
 
-export default function QueueManagerDashboardPage() {
-  const router = useRouter()
-  const [stats, setStats] = useState<DashboardStats>({
-    activeTokens: 0,
-    completedToday: 0,
-    totalTokens: 0,
-    avgWaitTime: 0,
+  const stats = useQuery<{ activeTokens: number; completedToday: number; totalTokens: number }>({
+    queryKey: ['qm', 'stats'],
+    queryFn: async () => (await queueManagerAPI.getStats()).data,
+    refetchInterval: 20_000,
   })
-  const [recentActivity, setRecentActivity] = useState<RecentActivity[]>([])
-  const [loading, setLoading] = useState(true)
-  const [managerName, setManagerName] = useState('')
+  const activity = useQuery<any[]>({
+    queryKey: ['qm', 'activity'],
+    queryFn: async () => (await queueManagerAPI.getRecentActivity()).data,
+    refetchInterval: 20_000,
+  })
+  const services = useQuery<any[]>({
+    queryKey: ['services'],
+    queryFn: async () => (await servicesAPI.getAll()).data,
+    refetchInterval: 20_000,
+  })
 
   useEffect(() => {
-    const token = localStorage.getItem('queueManagerAccessToken')
-    const name = localStorage.getItem('queueManagerName')
-
-    if (!token) {
-      router.push('/queue-manager/login')
-      return
+    if (!socket) return
+    const refresh = () => queryClient.invalidateQueries()
+    socket.on('queue:update', refresh)
+    return () => {
+      socket.off('queue:update', refresh)
     }
+  }, [socket, queryClient])
 
-    setManagerName(name || 'Queue Manager')
-    fetchDashboardData()
+  const open = (services.data ?? []).filter((s) => s.isActive).sort((a, b) => (b._count?.tokens ?? 0) - (a._count?.tokens ?? 0))
+  const longest = open[0]
 
-    const interval = setInterval(fetchDashboardData, 30000)
-    return () => clearInterval(interval)
-  }, [])
-
-  const fetchDashboardData = async () => {
+  const callNext = async (svc: any) => {
+    setCalling(svc.id)
     try {
-      const [statsRes, activityRes] = await Promise.all([
-        queueManagerAPI.getStats(),
-        queueManagerAPI.getRecentActivity(),
-      ])
-
-      setStats(statsRes.data)
-      setRecentActivity(activityRes.data)
-    } catch (error: any) {
-      if (error.response?.status === 401 || error.response?.status === 403) {
-        toast.error('Session expired. Please login again.')
-        handleLogout()
-      }
+      await queueManagerAPI.callNextToken(svc.id)
+      toast.success(`Next visitor called for ${svc.name}`)
+      queryClient.invalidateQueries()
+    } catch (err) {
+      toast.error(apiErrorMessage(err))
     } finally {
-      setLoading(false)
+      setCalling(null)
     }
   }
 
-  const handleLogout = () => {
-    localStorage.removeItem('queueManagerAccessToken')
-    localStorage.removeItem('queueManagerRole')
-    localStorage.removeItem('queueManagerName')
-    toast.success('Logged out successfully')
-    router.push('/queue-manager/login')
-  }
-
-  const getActivityIcon = (severity: string) => {
-    switch (severity) {
-      case 'success':
-        return <CheckCircle2 className="w-5 h-5 text-green-500" />
-      case 'warning':
-        return <Clock className="w-5 h-5 text-amber-500" />
-      case 'error':
-        return <XCircle className="w-5 h-5 text-red-500" />
-      default:
-        return <Activity className="w-5 h-5 text-blue-500" />
-    }
-  }
-
-  const getActivityColor = (severity: string) => {
-    switch (severity) {
-      case 'success':
-        return 'bg-green-50 border-green-200'
-      case 'warning':
-        return 'bg-amber-50 border-amber-200'
-      case 'error':
-        return 'bg-red-50 border-red-200'
-      default:
-        return 'bg-blue-50 border-blue-200'
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50">
-        <motion.div
-          initial={{ opacity: 0, scale: 0.9 }}
-          animate={{ opacity: 1, scale: 1 }}
-          className="text-center"
-        >
-          <div className="w-16 h-16 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-slate-600 font-medium">Loading dashboard...</p>
-        </motion.div>
-      </div>
-    )
-  }
+  const s = stats.data
+  const fetching = stats.isFetching || services.isFetching
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-indigo-50 via-purple-50 to-pink-50">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 shadow-2xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <div className="w-12 h-12 bg-white/20 backdrop-blur-lg rounded-xl flex items-center justify-center shadow-lg">
-                <Activity className="w-6 h-6 text-white" />
-              </div>
-              <div>
-                <h1 className="text-2xl font-bold text-white">Queue Manager Dashboard</h1>
-                <p className="text-indigo-100 text-sm">Welcome back, {managerName}</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <button
-                onClick={fetchDashboardData}
-                className="p-2 bg-white/10 hover:bg-white/20 rounded-lg transition-colors backdrop-blur-lg"
-              >
-                <RefreshCw className="w-5 h-5 text-white" />
-              </button>
-              <button
-                onClick={handleLogout}
-                className="flex items-center gap-2 bg-red-500/20 hover:bg-red-500/30 text-white px-4 py-2 rounded-lg transition-colors backdrop-blur-lg"
-              >
-                <LogOut className="w-5 h-5" />
-                <span className="font-semibold hidden sm:inline">Logout</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Stats Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-green-100 rounded-xl flex items-center justify-center">
-                <Users className="w-6 h-6 text-green-600" />
-              </div>
-              <span className="flex items-center text-green-600 text-sm font-semibold">
-                <Activity className="w-4 h-4 mr-1" />
-                Live
-              </span>
-            </div>
-            <h3 className="text-slate-600 font-medium mb-1">Active in Queue</h3>
-            <p className="text-3xl font-bold text-slate-900">{stats.activeTokens}</p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-blue-100 rounded-xl flex items-center justify-center">
-                <CheckCircle2 className="w-6 h-6 text-blue-600" />
-              </div>
-              <span className="flex items-center text-blue-600 text-sm font-semibold">
-                <TrendingUp className="w-4 h-4 mr-1" />
-                Today
-              </span>
-            </div>
-            <h3 className="text-slate-600 font-medium mb-1">Completed Today</h3>
-            <p className="text-3xl font-bold text-slate-900">{stats.completedToday}</p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-purple-100 rounded-xl flex items-center justify-center">
-                <Ticket className="w-6 h-6 text-purple-600" />
-              </div>
-            </div>
-            <h3 className="text-slate-600 font-medium mb-1">Total Tokens</h3>
-            <p className="text-3xl font-bold text-slate-900">{stats.totalTokens}</p>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.3 }}
-            className="bg-white rounded-2xl shadow-xl border border-slate-100 p-6"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div className="w-12 h-12 bg-indigo-100 rounded-xl flex items-center justify-center">
-                <Clock className="w-6 h-6 text-indigo-600" />
-              </div>
-            </div>
-            <h3 className="text-slate-600 font-medium mb-1">Avg Wait Time</h3>
-            <p className="text-3xl font-bold text-slate-900">{stats.avgWaitTime} min</p>
-          </motion.div>
+    <>
+      <PageHeader
+        eyebrow="Queue manager"
+        title={name ? `Hi ${name.split(' ')[0]}` : 'Overview'}
+        description="Your counters at a glance. Call the next visitor right from here."
+        actions={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => queryClient.invalidateQueries()} disabled={fetching}>
+              <RefreshCw className={cn('h-3.5 w-3.5', fetching && 'animate-spin')} /> Refresh
+            </Button>
+            <Button asChild size="sm">
+              <Link href="/queue-manager/queue">
+                <ListOrdered className="h-3.5 w-3.5" /> Open console
+              </Link>
+            </Button>
+          </>
+        }
+      />
+      <PageBody>
+        <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+          <Kpi label="In progress" value={s?.activeTokens ?? '—'} icon={<Ticket />} loading={stats.isLoading} accent="brand" hint="Waiting, called or being served" />
+          <Kpi label="Served today" value={s?.completedToday ?? '—'} icon={<CheckCircle2 />} loading={stats.isLoading} />
+          <Kpi label="Longest queue" value={longest ? longest._count?.tokens ?? 0 : '—'} icon={<Hourglass />} loading={services.isLoading} hint={longest?.name} />
+          <Kpi label="All-time tokens" value={s?.totalTokens?.toLocaleString() ?? '—'} loading={stats.isLoading} />
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          {/* Quick Actions */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.4 }}
-            className="bg-white rounded-2xl shadow-xl border border-slate-100 overflow-hidden"
-          >
-            <div className="bg-gradient-to-r from-indigo-600 to-purple-600 px-6 py-4">
-              <h2 className="text-xl font-bold text-white">Quick Actions</h2>
-            </div>
-            <div className="p-6 space-y-3">
-              <button
-                onClick={() => router.push('/queue-manager/queue')}
-                className="w-full flex items-center justify-between bg-gradient-to-r from-indigo-500 to-indigo-600 hover:from-indigo-600 hover:to-indigo-700 text-white px-6 py-4 rounded-xl font-semibold transition-all shadow-lg hover:shadow-xl"
-              >
-                <span className="flex items-center gap-3">
-                  <Activity className="w-6 h-6" />
-                  <div className="text-left">
-                    <div>Manage Queue</div>
-                    <div className="text-sm opacity-90">Monitor and control active queue</div>
-                  </div>
-                </span>
-                <ArrowRight className="w-5 h-5" />
-              </button>
-            </div>
-          </motion.div>
-
-          {/* Recent Activity */}
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.5 }}
-            className="bg-white rounded-2xl shadow-xl border border-slate-100 overflow-hidden"
-          >
-            <div className="bg-gradient-to-r from-purple-600 to-pink-600 px-6 py-4">
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Calendar className="w-6 h-6" />
-                Recent Activity
-              </h2>
-            </div>
-            <div className="p-6">
-              {recentActivity.length === 0 ? (
-                <div className="text-center py-8">
-                  <Activity className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                  <p className="text-slate-500">No recent activity</p>
-                </div>
-              ) : (
-                <div className="space-y-3 max-h-[400px] overflow-y-auto pr-2">
-                  {recentActivity.slice(0, 10).map((activity, index) => (
-                    <motion.div
-                      key={activity.id}
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: index * 0.05 }}
-                      className={`p-3 rounded-xl border ${getActivityColor(activity.severity)}`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="flex-shrink-0 mt-0.5">
-                          {getActivityIcon(activity.severity)}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <p className="text-slate-900 font-medium text-sm">{activity.message}</p>
-                          <p className="text-slate-500 text-xs mt-1">
-                            {new Date(activity.timestamp).toLocaleString()}
+        <div className="grid gap-6 xl:grid-cols-[1.5fr_1fr]">
+          <Panel title="Counters" description="Open services, busiest first" flush>
+            {services.isLoading ? (
+              <div className="space-y-2 p-5">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <div key={i} className="skeleton h-14 w-full" />
+                ))}
+              </div>
+            ) : open.length === 0 ? (
+              <p className="p-10 text-center text-sm text-ink-500">No services are open right now.</p>
+            ) : (
+              <ul className="divide-y divide-ink-100">
+                {open.map((svc) => {
+                  const n = svc._count?.tokens ?? 0
+                  const cap = svc.maxConcurrentTokens || 0
+                  return (
+                    <li key={svc.id} className="flex items-center gap-4 px-5 py-4">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline justify-between gap-3">
+                          <p className="truncate text-sm font-semibold text-ink-900">{svc.name}</p>
+                          <p className="tabular shrink-0 text-xs text-ink-500">
+                            <span className="text-sm font-semibold text-ink-950">{n}</span> waiting · {formatWait(svc.estimatedWaitTime ?? 0)}
                           </p>
                         </div>
+                        <div className="mt-2">
+                          <Meter value={n} max={cap || Math.max(n, 1)} tone={cap && n / cap >= 1 ? 'danger' : cap && n / cap >= 0.8 ? 'signal' : 'brand'} />
+                        </div>
                       </div>
-                    </motion.div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </motion.div>
+                      <Button size="sm" variant={n ? 'primary' : 'secondary'} disabled={!n} loading={calling === svc.id} onClick={() => callNext(svc)}>
+                        <Megaphone className="h-3.5 w-3.5" /> Call next
+                      </Button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </Panel>
+
+          <Panel
+            title="Recent activity"
+            flush
+            actions={
+              <Link href="/queue-manager/queue" className="inline-flex items-center gap-1 text-sm font-medium text-brand-700 hover:text-brand-800">
+                Console <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            }
+          >
+            {activity.isLoading ? (
+              <div className="space-y-2 p-5">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div key={i} className="skeleton h-9 w-full" />
+                ))}
+              </div>
+            ) : !activity.data?.length ? (
+              <p className="p-10 text-center text-sm text-ink-500">No activity yet.</p>
+            ) : (
+              <ul className="max-h-[420px] divide-y divide-ink-100 overflow-y-auto">
+                {activity.data.slice(0, 15).map((a) => (
+                  <li key={a.id} className="flex items-start gap-3 px-5 py-3">
+                    <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-ink-100 text-ink-500">
+                      <Activity className="h-3.5 w-3.5" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm text-ink-800">{String(a.message).replace(/_/g, ' ')}</p>
+                      <p className="text-xs text-ink-400">{relativeTime(a.timestamp ?? a.updatedAt ?? a.createdAt)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
         </div>
-      </div>
-    </div>
+      </PageBody>
+    </>
   )
 }
-
-// Missing XCircle import fix
-import { XCircle } from 'lucide-react'

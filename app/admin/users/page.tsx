@@ -1,597 +1,449 @@
 'use client'
 
-import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
-import { motion, AnimatePresence } from 'framer-motion'
-import { adminAPI } from '@/lib/api'
-import { User } from '@/types'
-import { formatDateTime } from '@/lib/utils'
+import { useMemo, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Ban, BadgeCheck, Mail, MoreHorizontal, Phone, ShieldCheck, Ticket, UserCheck, Users } from 'lucide-react'
 import { toast } from 'sonner'
-import {
-  Users,
-  ArrowLeft,
-  RefreshCw,
-  Search,
-  Filter,
-  Mail,
-  Phone,
-  CheckCircle2,
-  XCircle,
-  Ban,
-  UserCheck,
-  Calendar,
-  Ticket,
-  Activity,
-  Eye,
-  Shield,
-  AlertTriangle,
-  Download,
-  MoreVertical,
-} from 'lucide-react'
+import { adminAPI } from '@/lib/api'
+import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/primitives'
+import { Dialog } from '@/components/ui/dialog'
+import { Avatar, Kpi, PageBody, PageHeader, Panel, SearchInput, Segmented, tableCls } from '@/components/staff/ui'
+import { apiErrorMessage, formatDay } from '@/lib/queue'
+import { cn } from '@/lib/utils'
 
-export default function AdminUsersPage() {
-  const router = useRouter()
-  const [users, setUsers] = useState<User[]>([])
-  const [loading, setLoading] = useState(true)
-  const [searchQuery, setSearchQuery] = useState('')
-  const [verificationFilter, setVerificationFilter] = useState<'all' | 'verified' | 'unverified'>('all')
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'banned'>('all')
-  const [selectedUser, setSelectedUser] = useState<User | null>(null)
-  const [showDetailsModal, setShowDetailsModal] = useState(false)
+interface Visitor {
+  id: string
+  email: string | null
+  phone: string | null
+  emailVerified: boolean
+  phoneVerified: boolean
+  isBlocked: boolean
+  createdAt: string
+  _count?: { tokens: number }
+}
 
-  useEffect(() => {
-    const adminToken = localStorage.getItem('adminAccessToken')
-    if (!adminToken) {
-      router.push('/admin/login')
-      return
-    }
-    fetchUsers()
-  }, [])
+type StatusFilter = 'all' | 'active' | 'restricted'
+type VerifyFilter = 'all' | 'verified' | 'unverified'
 
-  const fetchUsers = async () => {
-    try {
-      setLoading(true)
-      const response = await adminAPI.getUsers()
-      setUsers(response.data)
-    } catch (error: any) {
-      toast.error('Failed to load users')
-      if (error.response?.status === 401) {
-        router.push('/admin/login')
-      }
-    } finally {
-      setLoading(false)
-    }
-  }
+export default function AdminVisitorsPage() {
+  const queryClient = useQueryClient()
+  const [query, setQuery] = useState('')
+  const [status, setStatus] = useState<StatusFilter>('all')
+  const [verify, setVerify] = useState<VerifyFilter>('all')
+  const [menu, setMenu] = useState<string | null>(null)
+  const [detail, setDetail] = useState<Visitor | null>(null)
+  const [banTarget, setBanTarget] = useState<Visitor | null>(null)
+  const [unbanTarget, setUnbanTarget] = useState<Visitor | null>(null)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState<string | null>(null)
+  const [page, setPage] = useState(0)
+  const PAGE = 25
 
-  const handleBanUser = async (userId: string, userName: string) => {
-    const reason = prompt(`Ban user "${userName}"? Enter reason:`)
-    if (!reason) return
-
-    try {
-      await adminAPI.banUser(userId, reason)
-      toast.success('User banned successfully')
-      fetchUsers()
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to ban user')
-    }
-  }
-
-  const handleUnbanUser = async (userId: string, userName: string) => {
-    if (!confirm(`Unban user "${userName}"?`)) return
-
-    try {
-      await adminAPI.unbanUser(userId)
-      toast.success('User unbanned successfully')
-      fetchUsers()
-    } catch (error: any) {
-      toast.error(error.response?.data?.message || 'Failed to unban user')
-    }
-  }
-
-  const handleVerifyEmail = async (userId: string) => {
-    try {
-      await adminAPI.verifyUserEmail(userId)
-      toast.success('Email verified')
-      fetchUsers()
-    } catch (error: any) {
-      toast.error('Failed to verify email')
-    }
-  }
-
-  const handleVerifyPhone = async (userId: string) => {
-    try {
-      await adminAPI.verifyUserPhone(userId)
-      toast.success('Phone verified')
-      fetchUsers()
-    } catch (error: any) {
-      toast.error('Failed to verify phone')
-    }
-  }
-
-  const handleViewDetails = (user: User) => {
-    setSelectedUser(user)
-    setShowDetailsModal(true)
-  }
-
-  const handleExportUsers = () => {
-    const csv = [
-      ['Name', 'Email', 'Phone', 'Email Verified', 'Phone Verified', 'Created At', 'Is Banned'].join(','),
-      ...filteredUsers.map((u) =>
-        [
-          u.email || 'N/A',
-          u.phone || 'N/A',
-          u.emailVerified ? 'Yes' : 'No',
-          u.phoneVerified ? 'Yes' : 'No',
-          u.isBlocked ? 'Blocked' : 'Active',
-          new Date(u.createdAt).toLocaleDateString(),
-        ].join(',')
-      ),
-    ].join('\n')
-
-    const blob = new Blob([csv], { type: 'text/csv' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `users-export-${Date.now()}.csv`
-    a.click()
-    toast.success('Users exported successfully')
-  }
-
-  const filteredUsers = users.filter((user) => {
-    const matchesSearch =
-      user.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      user.phone?.includes(searchQuery)
-
-    const matchesVerification =
-      verificationFilter === 'all' ||
-      (verificationFilter === 'verified' && user.emailVerified && user.phoneVerified) ||
-      (verificationFilter === 'unverified' && (!user.emailVerified || !user.phoneVerified))
-
-    const matchesStatus =
-      statusFilter === 'all' ||
-      (statusFilter === 'active' && !user.isBlocked) ||
-      (statusFilter === 'banned' && user.isBlocked)
-
-    return matchesSearch && matchesVerification && matchesStatus
+  const users = useQuery<Visitor[]>({
+    queryKey: ['admin', 'users'],
+    queryFn: async () => (await adminAPI.getUsers()).data,
   })
+  const list = users.data ?? []
+  const reload = () => queryClient.invalidateQueries({ queryKey: ['admin', 'users'] })
 
-  const totalUsers = users.length
-  const verifiedUsers = users.filter((u) => u.emailVerified && u.phoneVerified).length
-  const bannedUsers = users.filter((u) => u.isBlocked).length
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return list.filter((u) => {
+      if (status === 'active' && u.isBlocked) return false
+      if (status === 'restricted' && !u.isBlocked) return false
+      if (verify === 'verified' && !u.emailVerified) return false
+      if (verify === 'unverified' && u.emailVerified) return false
+      return !q || u.email?.toLowerCase().includes(q) || u.phone?.includes(q)
+    })
+  }, [list, query, status, verify])
 
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50">
-        <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="text-center">
-          <div className="w-16 h-16 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="text-gray-600 font-medium">Loading users...</p>
-        </motion.div>
-      </div>
-    )
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE))
+  const current = Math.min(page, pages - 1)
+  const rows = filtered.slice(current * PAGE, current * PAGE + PAGE)
+
+  const weekAgo = Date.now() - 7 * 864e5
+  const stats = {
+    total: list.length,
+    verified: list.filter((u) => u.emailVerified).length,
+    restricted: list.filter((u) => u.isBlocked).length,
+    newWeek: list.filter((u) => new Date(u.createdAt).getTime() >= weekAgo).length,
   }
+
+  const run = async (key: string, fn: () => Promise<any>, ok: string) => {
+    setBusy(key)
+    try {
+      await fn()
+      toast.success(ok)
+      reload()
+      return true
+    } catch (err) {
+      toast.error(apiErrorMessage(err))
+      return false
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const label = (u: Visitor) => u.email || u.phone || 'Unknown visitor'
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-slate-50 via-blue-50 to-purple-50">
-      {/* Header */}
-      <div className="bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 shadow-xl">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-4">
-              <button
-                onClick={() => router.push('/admin')}
-                className="w-10 h-10 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors backdrop-blur-lg"
-              >
-                <ArrowLeft className="w-5 h-5 text-white" />
-              </button>
-              <div>
-                <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-                  <Users className="w-7 h-7" />
-                  User Management
-                </h1>
-                <p className="text-blue-100 text-sm">Manage and monitor all system users</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <button
-                onClick={handleExportUsers}
-                className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white px-4 py-2 rounded-xl backdrop-blur-lg border border-white/30 transition-all font-semibold"
-              >
-                <Download className="w-5 h-5" />
-                <span className="hidden sm:inline">Export</span>
-              </button>
-
-              <button
-                onClick={fetchUsers}
-                className="p-2 bg-white/20 hover:bg-white/30 rounded-lg transition-colors backdrop-blur-lg"
-              >
-                <RefreshCw className={`w-5 h-5 text-white ${loading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Stats Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-gray-600 font-medium mb-1">Total Users</p>
-                <p className="text-4xl font-bold text-blue-600">{totalUsers}</p>
-              </div>
-              <div className="w-16 h-16 bg-blue-100 rounded-xl flex items-center justify-center">
-                <Users className="w-8 h-8 text-blue-600" />
-              </div>
-            </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1 }}
-            className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-gray-600 font-medium mb-1">Verified Users</p>
-                <p className="text-4xl font-bold text-green-600">{verifiedUsers}</p>
-              </div>
-              <div className="w-16 h-16 bg-green-100 rounded-xl flex items-center justify-center">
-                <CheckCircle2 className="w-8 h-8 text-green-600" />
-              </div>
-            </div>
-          </motion.div>
-
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.2 }}
-            className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-gray-600 font-medium mb-1">Banned Users</p>
-                <p className="text-4xl font-bold text-red-600">{bannedUsers}</p>
-              </div>
-              <div className="w-16 h-16 bg-red-100 rounded-xl flex items-center justify-center">
-                <Ban className="w-8 h-8 text-red-600" />
-              </div>
-            </div>
-          </motion.div>
+    <>
+      <PageHeader eyebrow="Manage" title="Visitors" description="Everyone who has verified an email to join a queue." />
+      <PageBody>
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <Kpi label="Total visitors" value={stats.total.toLocaleString()} icon={<Users />} loading={users.isLoading} accent="brand" />
+          <Kpi label="Email verified" value={stats.verified.toLocaleString()} icon={<BadgeCheck />} loading={users.isLoading} hint={stats.total ? `${Math.round((stats.verified / stats.total) * 100)}% of visitors` : undefined} />
+          <Kpi label="New this week" value={stats.newWeek} icon={<UserCheck />} loading={users.isLoading} />
+          <Kpi label="Restricted" value={stats.restricted} icon={<Ban />} loading={users.isLoading} accent={stats.restricted ? 'danger' : undefined} />
         </div>
 
-        {/* Filters */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.3 }}
-          className="bg-white rounded-2xl shadow-xl border border-gray-100 p-6 mb-8"
+        <Panel
+          flush
+          title="Visitor directory"
+          description={`${filtered.length.toLocaleString()} ${filtered.length === 1 ? 'visitor' : 'visitors'}`}
+          actions={
+            <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center">
+              <Segmented<StatusFilter>
+                size="sm"
+                value={status}
+                onChange={(v) => {
+                  setStatus(v)
+                  setPage(0)
+                }}
+                options={[
+                  { value: 'all', label: 'All' },
+                  { value: 'active', label: 'Active' },
+                  { value: 'restricted', label: 'Restricted', count: stats.restricted },
+                ]}
+              />
+              <Segmented<VerifyFilter>
+                size="sm"
+                value={verify}
+                onChange={(v) => {
+                  setVerify(v)
+                  setPage(0)
+                }}
+                options={[
+                  { value: 'all', label: 'Any' },
+                  { value: 'verified', label: 'Verified' },
+                  { value: 'unverified', label: 'Unverified' },
+                ]}
+              />
+              <SearchInput
+                value={query}
+                onChange={(v) => {
+                  setQuery(v)
+                  setPage(0)
+                }}
+                placeholder="Search email or phone"
+                className="sm:w-56"
+              />
+            </div>
+          }
         >
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">Search</label>
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-                <input
-                  type="text"
-                  placeholder="Name, email, or phone..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
-                />
-              </div>
+          {users.isLoading ? (
+            <div className="space-y-2 p-5">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="skeleton h-12 w-full" />
+              ))}
             </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">Verification</label>
-              <select
-                value={verificationFilter}
-                onChange={(e) => setVerificationFilter(e.target.value as any)}
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
-              >
-                <option value="all">All Users</option>
-                <option value="verified">Verified</option>
-                <option value="unverified">Unverified</option>
-              </select>
+          ) : users.isError ? (
+            <div className="p-10 text-center text-sm">
+              <p className="font-medium text-ink-900">Couldn’t load visitors</p>
+              <p className="mt-1 text-ink-500">{apiErrorMessage(users.error)}</p>
+              <Button className="mt-4" size="sm" variant="secondary" onClick={() => users.refetch()}>
+                Try again
+              </Button>
             </div>
-
-            <div>
-              <label className="block text-sm font-semibold text-gray-700 mb-2">Status</label>
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value as any)}
-                className="w-full px-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-purple-500 focus:border-transparent transition-all"
-              >
-                <option value="all">All Status</option>
-                <option value="active">Active</option>
-                <option value="banned">Banned</option>
-              </select>
+          ) : rows.length === 0 ? (
+            <div className="flex flex-col items-center px-6 py-14 text-center">
+              <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-ink-200 text-ink-400">
+                <Users className="h-5 w-5" />
+              </span>
+              <p className="mt-3 text-sm font-semibold text-ink-900">{list.length ? 'No matching visitors' : 'No visitors yet'}</p>
+              <p className="mt-1 text-sm text-ink-500">{list.length ? 'Try a different filter or search.' : 'Visitors appear after verifying an email.'}</p>
             </div>
-          </div>
-        </motion.div>
-
-        {/* Users Table */}
-        <motion.div
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ delay: 0.4 }}
-          className="bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden"
-        >
-          <div className="overflow-x-auto">
-            <table className="w-full">
-              <thead className="bg-gradient-to-r from-blue-600 to-purple-600 text-white">
-                <tr>
-                  <th className="px-6 py-4 text-left text-sm font-bold">User</th>
-                  <th className="px-6 py-4 text-left text-sm font-bold">Contact</th>
-                  <th className="px-6 py-4 text-left text-sm font-bold">Verification</th>
-                  <th className="px-6 py-4 text-left text-sm font-bold">Status</th>
-                  <th className="px-6 py-4 text-left text-sm font-bold">Joined</th>
-                  <th className="px-6 py-4 text-right text-sm font-bold">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-gray-100">
-                <AnimatePresence>
-                  {filteredUsers.length === 0 ? (
+          ) : (
+            <>
+              <div className={cn(tableCls.wrap, 'hidden md:block')}>
+                <table className={tableCls.table}>
+                  <thead className={tableCls.thead}>
                     <tr>
-                      <td colSpan={6} className="px-6 py-12 text-center">
-                        <Users className="w-16 h-16 text-gray-300 mx-auto mb-4" />
-                        <p className="text-gray-500 text-lg font-medium">No users found</p>
-                        <p className="text-gray-400 mt-2">Try adjusting your filters</p>
-                      </td>
+                      <th className={tableCls.th}>Visitor</th>
+                      <th className={tableCls.th}>Verification</th>
+                      <th className={tableCls.th}>Tokens</th>
+                      <th className={tableCls.th}>Joined</th>
+                      <th className={tableCls.th}>Status</th>
+                      <th className={cn(tableCls.th, 'text-right')}>Actions</th>
                     </tr>
-                  ) : (
-                    filteredUsers.map((user, index) => (
-                      <motion.tr
-                        key={user.id}
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0 }}
-                        transition={{ delay: index * 0.02 }}
-                        className="hover:bg-gray-50 transition-colors"
-                      >
-                        <td className="px-6 py-4">
+                  </thead>
+                  <tbody>
+                    {rows.map((u) => (
+                      <tr key={u.id} className={cn(tableCls.tr, 'cursor-pointer')} onClick={() => setDetail(u)}>
+                        <td className={tableCls.td}>
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold">
-                              {user.email?.charAt(0)?.toUpperCase() || 'U'}
-                            </div>
-                            <div>
-                              <p className="font-semibold text-gray-900">{user.email || user.phone || 'Unnamed'}</p>
-                              <p className="text-xs text-gray-500">{user.id.slice(0, 8)}...</p>
+                            <Avatar name={label(u)} />
+                            <div className="min-w-0">
+                              <p className="max-w-[260px] truncate font-medium text-ink-900">{u.email ?? '—'}</p>
+                              <p className="text-xs text-ink-500">{u.phone || 'No phone'}</p>
                             </div>
                           </div>
                         </td>
-
-                        <td className="px-6 py-4">
-                          <div className="space-y-1 text-sm">
-                            {user.email && (
-                              <div className="flex items-center gap-2 text-gray-700">
-                                <Mail className="w-4 h-4 text-gray-400" />
-                                {user.email}
-                              </div>
-                            )}
-                            {user.phone && (
-                              <div className="flex items-center gap-2 text-gray-700">
-                                <Phone className="w-4 h-4 text-gray-400" />
-                                {user.phone}
-                              </div>
-                            )}
+                        <td className={tableCls.td}>
+                          <div className="flex flex-wrap gap-1.5">
+                            <VerifyChip ok={u.emailVerified} icon={<Mail className="h-3 w-3" />} label="Email" />
+                            {u.phone && <VerifyChip ok={u.phoneVerified} icon={<Phone className="h-3 w-3" />} label="Phone" />}
                           </div>
                         </td>
-
-                        <td className="px-6 py-4">
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              {user.emailVerified ? (
-                                <CheckCircle2 className="w-4 h-4 text-green-500" />
-                              ) : (
-                                <XCircle className="w-4 h-4 text-red-500" />
-                              )}
-                              <span className="text-sm text-gray-700">Email</span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              {user.phoneVerified ? (
-                                <CheckCircle2 className="w-4 h-4 text-green-500" />
-                              ) : (
-                                <XCircle className="w-4 h-4 text-red-500" />
-                              )}
-                              <span className="text-sm text-gray-700">Phone</span>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="px-6 py-4">
-                          {user.isBlocked ? (
-                            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-red-100 text-red-800 text-xs font-bold">
-                              <Ban className="w-3 h-3" />
-                              Banned
-                            </span>
+                        <td className={cn(tableCls.td, 'tabular')}>{u._count?.tokens ?? 0}</td>
+                        <td className={cn(tableCls.td, 'whitespace-nowrap text-ink-600')}>{formatDay(u.createdAt)}</td>
+                        <td className={tableCls.td}>
+                          {u.isBlocked ? (
+                            <Badge tone="danger" dot pulse={false}>
+                              Restricted
+                            </Badge>
                           ) : (
-                            <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-green-100 text-green-800 text-xs font-bold">
-                              <UserCheck className="w-3 h-3" />
+                            <Badge tone="brand" dot pulse={false}>
                               Active
-                            </span>
+                            </Badge>
                           )}
                         </td>
-
-                        <td className="px-6 py-4">
-                          <div className="text-sm text-gray-700">
-                            <div className="flex items-center gap-1">
-                              <Calendar className="w-4 h-4 text-gray-400" />
-                              {formatDateTime(user.createdAt).split(',')[0]}
-                            </div>
-                          </div>
+                        <td className={cn(tableCls.td, 'text-right')} onClick={(e) => e.stopPropagation()}>
+                          <UserMenu
+                            user={u}
+                            open={menu === u.id}
+                            onOpen={() => setMenu(menu === u.id ? null : u.id)}
+                            onClose={() => setMenu(null)}
+                            onVerifyEmail={() => run(`ve-${u.id}`, () => adminAPI.verifyUserEmail(u.id), 'Email marked as verified')}
+                            onVerifyPhone={() => run(`vp-${u.id}`, () => adminAPI.verifyUserPhone(u.id), 'Phone marked as verified')}
+                            onBan={() => {
+                              setReason('')
+                              setBanTarget(u)
+                            }}
+                            onUnban={() => setUnbanTarget(u)}
+                          />
                         </td>
-
-                        <td className="px-6 py-4">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              onClick={() => handleViewDetails(user)}
-                              className="p-2 bg-blue-100 hover:bg-blue-200 text-blue-600 rounded-lg transition-colors"
-                              title="View Details"
-                            >
-                              <Eye className="w-4 h-4" />
-                            </button>
-
-                            {user.isBlocked ? (
-                              <button
-                                onClick={() => handleUnbanUser(user.id, user.email || user.phone || 'User')}
-                                className="p-2 bg-green-100 hover:bg-green-200 text-green-600 rounded-lg transition-colors"
-                                title="Unban User"
-                              >
-                                <UserCheck className="w-4 h-4" />
-                              </button>
-                            ) : (
-                              <button
-                                onClick={() => handleBanUser(user.id, user.email || user.phone || 'User')}
-                                className="p-2 bg-red-100 hover:bg-red-200 text-red-600 rounded-lg transition-colors"
-                                title="Ban User"
-                              >
-                                <Ban className="w-4 h-4" />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </motion.tr>
-                    ))
-                  )}
-                </AnimatePresence>
-              </tbody>
-            </table>
-          </div>
-        </motion.div>
-      </div>
-
-      {/* User Details Modal */}
-      <AnimatePresence>
-        {showDetailsModal && selectedUser && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              className="bg-white rounded-3xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-hidden"
-            >
-              <div className="bg-gradient-to-r from-blue-600 to-purple-600 px-6 py-4 flex items-center justify-between">
-                <h2 className="text-2xl font-bold text-white">User Details</h2>
-                <button
-                  onClick={() => setShowDetailsModal(false)}
-                  className="w-8 h-8 rounded-lg bg-white/20 hover:bg-white/30 flex items-center justify-center transition-colors"
-                >
-                  <XCircle className="w-5 h-5 text-white" />
-                </button>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
 
-              <div className="p-6 overflow-y-auto max-h-[calc(90vh-80px)]">
-                <div className="space-y-6">
-                  <div className="flex items-center gap-4 pb-6 border-b border-gray-100">
-                    <div className="w-20 h-20 rounded-full bg-gradient-to-br from-blue-500 to-purple-500 flex items-center justify-center text-white font-bold text-3xl">
-                      {selectedUser.email?.charAt(0)?.toUpperCase() || 'U'}
-                    </div>
-                    <div>
-                      <h3 className="text-2xl font-bold text-gray-900">{selectedUser.email || selectedUser.phone || 'Unnamed User'}</h3>
-                      <p className="text-gray-500">ID: {selectedUser.id}</p>
-                    </div>
-                  </div>
+              <ul className="divide-y divide-ink-100 md:hidden">
+                {rows.map((u) => (
+                  <li key={u.id} className="flex items-center gap-3 p-4">
+                    <button className="flex min-w-0 flex-1 items-center gap-3 text-left" onClick={() => setDetail(u)}>
+                      <Avatar name={label(u)} />
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-ink-900">{u.email ?? u.phone}</span>
+                        <span className="block text-xs text-ink-500">
+                          {u._count?.tokens ?? 0} tokens · {u.isBlocked ? <span className="text-danger-600">Restricted</span> : 'Active'}
+                        </span>
+                      </span>
+                    </button>
+                    <UserMenu
+                      user={u}
+                      open={menu === u.id}
+                      onOpen={() => setMenu(menu === u.id ? null : u.id)}
+                      onClose={() => setMenu(null)}
+                      onVerifyEmail={() => run(`ve-${u.id}`, () => adminAPI.verifyUserEmail(u.id), 'Email marked as verified')}
+                      onVerifyPhone={() => run(`vp-${u.id}`, () => adminAPI.verifyUserPhone(u.id), 'Phone marked as verified')}
+                      onBan={() => {
+                        setReason('')
+                        setBanTarget(u)
+                      }}
+                      onUnban={() => setUnbanTarget(u)}
+                    />
+                  </li>
+                ))}
+              </ul>
 
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <p className="text-sm text-gray-500 font-medium mb-1">Email</p>
-                      <p className="text-gray-900 font-semibold">{selectedUser.email || 'N/A'}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-500 font-medium mb-1">Phone</p>
-                      <p className="text-gray-900 font-semibold">{selectedUser.phone || 'N/A'}</p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-500 font-medium mb-1">Email Verified</p>
-                      <p className={`font-semibold ${selectedUser.emailVerified ? 'text-green-600' : 'text-red-600'}`}>
-                        {selectedUser.emailVerified ? 'Yes' : 'No'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-500 font-medium mb-1">Phone Verified</p>
-                      <p className={`font-semibold ${selectedUser.phoneVerified ? 'text-green-600' : 'text-red-600'}`}>
-                        {selectedUser.phoneVerified ? 'Yes' : 'No'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-500 font-medium mb-1">Status</p>
-                      <p className={`font-semibold ${selectedUser.isBlocked ? 'text-red-600' : 'text-green-600'}`}>
-                        {selectedUser.isBlocked ? 'Banned' : 'Active'}
-                      </p>
-                    </div>
-                    <div>
-                      <p className="text-sm text-gray-500 font-medium mb-1">Joined</p>
-                      <p className="text-gray-900 font-semibold">{formatDateTime(selectedUser.createdAt)}</p>
-                    </div>
-                  </div>
-
-                  <div className="pt-6 border-t border-gray-100">
-                    <h4 className="font-bold text-gray-900 mb-3">Quick Actions</h4>
-                    <div className="grid grid-cols-2 gap-3">
-                      {!selectedUser.emailVerified && (
-                        <button
-                          onClick={() => {
-                            handleVerifyEmail(selectedUser.id)
-                            setShowDetailsModal(false)
-                          }}
-                          className="flex items-center justify-center gap-2 bg-blue-500 hover:bg-blue-600 text-white px-4 py-3 rounded-xl font-semibold transition-colors"
-                        >
-                          <CheckCircle2 className="w-5 h-5" />
-                          Verify Email
-                        </button>
-                      )}
-
-                      {!selectedUser.phoneVerified && (
-                        <button
-                          onClick={() => {
-                            handleVerifyPhone(selectedUser.id)
-                            setShowDetailsModal(false)
-                          }}
-                          className="flex items-center justify-center gap-2 bg-purple-500 hover:bg-purple-600 text-white px-4 py-3 rounded-xl font-semibold transition-colors"
-                        >
-                          <CheckCircle2 className="w-5 h-5" />
-                          Verify Phone
-                        </button>
-                      )}
-
-                      {selectedUser.isBlocked ? (
-                        <button
-                          onClick={() => {
-                            handleUnbanUser(selectedUser.id, selectedUser.email || selectedUser.phone || 'User')
-                            setShowDetailsModal(false)
-                          }}
-                          className="flex items-center justify-center gap-2 bg-green-500 hover:bg-green-600 text-white px-4 py-3 rounded-xl font-semibold transition-colors"
-                        >
-                          <UserCheck className="w-5 h-5" />
-                          Unban User
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            handleBanUser(selectedUser.id, selectedUser.email || selectedUser.phone || 'User')
-                            setShowDetailsModal(false)
-                          }}
-                          className="flex items-center justify-center gap-2 bg-red-500 hover:bg-red-600 text-white px-4 py-3 rounded-xl font-semibold transition-colors"
-                        >
-                          <Ban className="w-5 h-5" />
-                          Ban User
-                        </button>
-                      )}
-                    </div>
+              {pages > 1 && (
+                <div className="flex items-center justify-between border-t border-ink-100 px-5 py-3 text-sm">
+                  <span className="text-ink-500">
+                    {current * PAGE + 1}–{Math.min(filtered.length, (current + 1) * PAGE)} of {filtered.length}
+                  </span>
+                  <div className="flex gap-2">
+                    <Button size="sm" variant="secondary" disabled={current === 0} onClick={() => setPage(current - 1)}>
+                      Previous
+                    </Button>
+                    <Button size="sm" variant="secondary" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}>
+                      Next
+                    </Button>
                   </div>
                 </div>
+              )}
+            </>
+          )}
+        </Panel>
+      </PageBody>
+
+      {/* Details */}
+      <Dialog open={!!detail} onClose={() => setDetail(null)} title="Visitor details" size="sm">
+        {detail && (
+          <div className="space-y-5">
+            <div className="flex items-center gap-3">
+              <Avatar name={label(detail)} className="h-11 w-11 text-sm" />
+              <div className="min-w-0">
+                <p className="truncate font-semibold text-ink-900">{detail.email ?? '—'}</p>
+                <p className="text-sm text-ink-500">Joined {new Date(detail.createdAt).toLocaleDateString(undefined, { dateStyle: 'medium' })}</p>
               </div>
-            </motion.div>
+            </div>
+            <dl className="grid grid-cols-2 gap-3 text-sm">
+              <DetailItem label="Phone" value={detail.phone || '—'} />
+              <DetailItem label="Tokens issued" value={String(detail._count?.tokens ?? 0)} icon={<Ticket className="h-3.5 w-3.5" />} />
+              <DetailItem label="Email" value={detail.emailVerified ? 'Verified' : 'Not verified'} />
+              <DetailItem label="Status" value={detail.isBlocked ? 'Restricted' : 'Active'} />
+            </dl>
+            <p className="break-all rounded-lg bg-ink-50 px-3 py-2 font-mono text-[11px] text-ink-500">ID {detail.id}</p>
           </div>
         )}
-      </AnimatePresence>
+      </Dialog>
+
+      {/* Restrict */}
+      <Dialog
+        open={!!banTarget}
+        onClose={() => setBanTarget(null)}
+        size="sm"
+        title="Restrict this visitor?"
+        description={`${banTarget ? label(banTarget) : ''} won’t be able to take new tokens until the restriction is lifted.`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setBanTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              disabled={!reason.trim()}
+              loading={busy === 'ban'}
+              onClick={async () => {
+                const u = banTarget!
+                if (await run('ban', () => adminAPI.banUser(u.id, reason.trim()), 'Visitor restricted')) setBanTarget(null)
+              }}
+            >
+              Restrict visitor
+            </Button>
+          </>
+        }
+      >
+        <label className="mb-1.5 block text-sm font-medium text-ink-800">Reason (kept in the audit log)</label>
+        <input
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="e.g. Repeated no-shows"
+          className="h-10 w-full rounded-lg border border-ink-200 px-3 text-sm outline-none focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15"
+          data-autofocus
+        />
+      </Dialog>
+
+      {/* Lift restriction */}
+      <Dialog
+        open={!!unbanTarget}
+        onClose={() => setUnbanTarget(null)}
+        size="sm"
+        title="Lift restriction?"
+        description={`${unbanTarget ? label(unbanTarget) : ''} will be able to join queues again.`}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setUnbanTarget(null)}>
+              Cancel
+            </Button>
+            <Button
+              loading={busy === 'unban'}
+              onClick={async () => {
+                const u = unbanTarget!
+                if (await run('unban', () => adminAPI.unbanUser(u.id), 'Restriction lifted')) setUnbanTarget(null)
+              }}
+            >
+              Lift restriction
+            </Button>
+          </>
+        }
+      />
+    </>
+  )
+}
+
+function VerifyChip({ ok, icon, label }: { ok: boolean; icon: React.ReactNode; label: string }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold',
+        ok ? 'bg-brand-50 text-brand-700' : 'bg-ink-100 text-ink-500'
+      )}
+      title={`${label} ${ok ? 'verified' : 'not verified'}`}
+    >
+      {icon}
+      {label}
+      {ok && <ShieldCheck className="h-3 w-3" />}
+    </span>
+  )
+}
+
+function DetailItem({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
+  return (
+    <div className="rounded-lg border border-ink-200 px-3 py-2">
+      <dt className="flex items-center gap-1 text-xs text-ink-500">
+        {icon}
+        {label}
+      </dt>
+      <dd className="mt-0.5 truncate font-medium text-ink-900">{value}</dd>
+    </div>
+  )
+}
+
+function UserMenu({
+  user,
+  open,
+  onOpen,
+  onClose,
+  onVerifyEmail,
+  onVerifyPhone,
+  onBan,
+  onUnban,
+}: {
+  user: Visitor
+  open: boolean
+  onOpen: () => void
+  onClose: () => void
+  onVerifyEmail: () => void
+  onVerifyPhone: () => void
+  onBan: () => void
+  onUnban: () => void
+}) {
+  const item = 'flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-ink-50'
+  return (
+    <div className="relative inline-block">
+      <Button size="icon-sm" variant="ghost" onClick={onOpen} aria-label="Visitor actions" aria-haspopup="menu" aria-expanded={open}>
+        <MoreHorizontal className="h-4 w-4" />
+      </Button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-10" onClick={onClose} />
+          <div role="menu" className="absolute right-0 top-full z-20 mt-1 w-48 overflow-hidden rounded-xl border border-ink-200 bg-white p-1 text-left shadow-overlay">
+            {!user.emailVerified && (
+              <button role="menuitem" className={cn(item, 'text-ink-700')} onClick={() => { onClose(); onVerifyEmail() }}>
+                <Mail className="h-4 w-4 text-ink-400" /> Mark email verified
+              </button>
+            )}
+            {user.phone && !user.phoneVerified && (
+              <button role="menuitem" className={cn(item, 'text-ink-700')} onClick={() => { onClose(); onVerifyPhone() }}>
+                <Phone className="h-4 w-4 text-ink-400" /> Mark phone verified
+              </button>
+            )}
+            {user.isBlocked ? (
+              <button role="menuitem" className={cn(item, 'text-ink-700')} onClick={() => { onClose(); onUnban() }}>
+                <UserCheck className="h-4 w-4 text-ink-400" /> Lift restriction
+              </button>
+            ) : (
+              <button role="menuitem" className={cn(item, 'text-danger-600 hover:bg-danger-50')} onClick={() => { onClose(); onBan() }}>
+                <Ban className="h-4 w-4" /> Restrict visitor
+              </button>
+            )}
+          </div>
+        </>
+      )}
     </div>
   )
 }
