@@ -1,21 +1,52 @@
-'use client';
-import { useState, useEffect } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
-import { Shield, CheckCircle2, Database, Zap, Lock, Users, ArrowRight, Sparkles } from 'lucide-react'
+'use client'
+
+import { useEffect, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { ArrowRight, Check, Copy, Database, Lock, Radio, ShieldCheck, Workflow } from 'lucide-react'
+import { LogoMark } from '@/components/user/Logo'
+
+const CREDENTIALS = [
+  { portal: 'Admin console', path: '/admin/login', email: 'testingadmin@gmail.com', password: 'abc123' },
+  { portal: 'Queue manager', path: '/queue-manager/login', email: 'testingadmin@gmail.com', password: 'abc123' },
+]
 
 export default function WelcomeOverlay() {
   const [show, setShow] = useState(false)
+  const [copied, setCopied] = useState<string | null>(null)
 
   useEffect(() => {
-    const hasVisited = localStorage.getItem('dqms_visited')
-    if (!hasVisited) {
-      setShow(true)
+    try {
+      if (!localStorage.getItem('dqms_visited')) setShow(true)
+    } catch {
+      /* storage unavailable */
     }
   }, [])
 
-  const handleContinue = () => {
-    localStorage.setItem('dqms_visited', 'true')
+  useEffect(() => {
+    if (!show) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
+    document.addEventListener('keydown', onKey)
+    const { overflow } = document.body.style
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = overflow
+    }
+  }, [show])
+
+  const close = () => {
+    try {
+      localStorage.setItem('dqms_visited', 'true')
+    } catch {}
     setShow(false)
+  }
+
+  const copy = async (value: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      setCopied(key)
+      setTimeout(() => setCopied(null), 1400)
+    } catch {}
   }
 
   return (
@@ -25,238 +56,116 @@ export default function WelcomeOverlay() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-[99999] bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900"
+          className="fixed inset-0 z-[200] overflow-y-auto bg-ink-950/85"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="welcome-title"
         >
-          {/* Animated background grid */}
-          <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center opacity-10" />
-
-          {/* Gradient orbs */}
-          <div className="absolute top-20 left-20 w-96 h-96 bg-blue-500/20 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute bottom-20 right-20 w-96 h-96 bg-purple-500/20 rounded-full blur-3xl animate-pulse delay-700" />
-
-          <div className="relative h-full overflow-y-auto">
-            <div className="min-h-full flex items-center justify-center p-6">
-              <motion.div
-                initial={{ scale: 0.95, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                transition={{ delay: 0.2, duration: 0.5 }}
-                className="w-full max-w-4xl"
-              >
-                {/* Header Badge */}
-                <motion.div
-                  initial={{ y: -20, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  transition={{ delay: 0.3 }}
-                  className="flex justify-center mb-8"
-                >
-                  <div className="inline-flex items-center gap-2 px-4 py-2 bg-blue-500/10 border border-blue-500/20 rounded-full backdrop-blur-xl">
-                    <Sparkles className="w-4 h-4 text-blue-400" />
-                    <span className="text-sm font-medium text-blue-300">Portfolio Showcase Version</span>
+          <div className="flex min-h-full items-center justify-center p-4 sm:p-6">
+            <motion.div
+              initial={{ opacity: 0, y: 20, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 12 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 300 }}
+              className="w-full max-w-3xl overflow-hidden rounded-3xl bg-white shadow-overlay"
+            >
+              {/* Header */}
+              <div className="relative overflow-hidden bg-ink-950 px-6 py-8 text-white sm:px-10 sm:py-10">
+                <div className="bg-dot-grid absolute inset-0 opacity-70" />
+                <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(50%_90%_at_100%_0%,rgb(23_164_135/0.32),transparent_70%)]" />
+                <div className="relative">
+                  <div className="flex items-center gap-3">
+                    <LogoMark className="h-10 w-10 [&>rect:first-child]:fill-white/10" />
+                    <span className="rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-xs font-medium text-ink-300">
+                      Portfolio showcase
+                    </span>
                   </div>
-                </motion.div>
+                  <h1 id="welcome-title" className="mt-6 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+                    Digital Queue Management System
+                  </h1>
+                  <p className="mt-3 max-w-xl text-ink-300">
+                    A production-style queuing platform with visitor, queue manager and admin experiences. Sample data is
+                    loaded so every panel can be explored end-to-end.
+                  </p>
+                </div>
+              </div>
 
-                {/* Main Card */}
-                <div className="bg-white/5 backdrop-blur-2xl border border-white/10 rounded-3xl shadow-2xl overflow-hidden">
-                  {/* Header */}
-                  <div className="relative px-8 py-12 bg-gradient-to-br from-blue-600/10 via-purple-600/10 to-pink-600/10 border-b border-white/10">
-                    <div className="absolute inset-0 bg-[url('/grid.svg')] opacity-5" />
-                    <div className="relative">
-                      <motion.div
-                        initial={{ scale: 0 }}
-                        animate={{ scale: 1 }}
-                        transition={{ delay: 0.4, type: 'spring' }}
-                        className="w-16 h-16 mx-auto mb-6 bg-gradient-to-br from-blue-500 to-purple-600 rounded-2xl flex items-center justify-center shadow-lg shadow-blue-500/20"
-                      >
-                        <Shield className="w-8 h-8 text-white" />
-                      </motion.div>
-                      <h1 className="text-4xl md:text-5xl font-bold text-center mb-4 bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-                        Digital Queue Management System
-                      </h1>
-                      <p className="text-center text-lg text-slate-300 max-w-2xl mx-auto">
-                        Enterprise-Grade Queue Management Solution
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Content */}
-                  <div className="p-8 md:p-12 space-y-8">
-                    {/* Important Notice */}
-                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-6">
-                      <div className="flex gap-3">
-                        <div className="flex-shrink-0 mt-1">
-                          <div className="w-10 h-10 bg-amber-500/20 rounded-lg flex items-center justify-center">
-                            <Sparkles className="w-5 h-5 text-amber-400" />
-                          </div>
-                        </div>
-                        <div className="flex-1">
-                          <h3 className="text-lg font-semibold text-amber-300 mb-2">
-                            Portfolio Demonstration Version
-                          </h3>
-                          <p className="text-sm text-slate-300 leading-relaxed">
-                            This is a comprehensive portfolio showcase of a production-ready queue management system.
-                            Sample data has been integrated to demonstrate full functionality across all panels (User, Admin, Queue Manager).
-                            Deployed on free-tier cloud infrastructure while maintaining <span className="font-semibold text-white">95%+ feature completeness</span> with
-                            enterprise-grade architecture.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Technical Highlights */}
-                    <div>
-                      <h3 className="text-xl font-semibold text-white mb-4 flex items-center gap-2">
-                        <Zap className="w-5 h-5 text-blue-400" />
-                        Technical Architecture Highlights
-                      </h3>
-                      <div className="grid md:grid-cols-2 gap-4">
-                        {[
-                          { icon: Database, label: 'Real-time Data Sync', desc: 'WebSocket + Redis Pub/Sub' },
-                          { icon: Zap, label: 'Background Jobs', desc: 'Bull Queue Processing' },
-                          { icon: Lock, label: 'Enterprise Security', desc: 'JWT + Multi-factor Auth' },
-                          { icon: Users, label: 'Multi-tenant Ready', desc: 'Scalable Architecture' },
-                        ].map((item, idx) => (
-                          <motion.div
-                            key={idx}
-                            initial={{ x: -20, opacity: 0 }}
-                            animate={{ x: 0, opacity: 1 }}
-                            transition={{ delay: 0.5 + idx * 0.1 }}
-                            className="flex items-start gap-3 p-4 bg-white/5 border border-white/10 rounded-xl hover:bg-white/10 transition-all duration-300"
-                          >
-                            <div className="flex-shrink-0 w-10 h-10 bg-gradient-to-br from-blue-500/20 to-purple-500/20 rounded-lg flex items-center justify-center">
-                              <item.icon className="w-5 h-5 text-blue-400" />
-                            </div>
-                            <div>
-                              <div className="font-semibold text-white text-sm">{item.label}</div>
-                              <div className="text-xs text-slate-400 mt-1">{item.desc}</div>
-                            </div>
-                          </motion.div>
-                        ))}
-                      </div>
-                    </div>
-
-                    {/* Testing Credentials */}
-                    <div>
-                      <h3 className="text-xl font-semibold text-white mb-4 flex items-center gap-2">
-                        <Lock className="w-5 h-5 text-green-400" />
-                        Testing Credentials
-                      </h3>
-                      <div className="space-y-4">
-                        {/* Admin Portal */}
-                        <div className="bg-gradient-to-r from-blue-500/10 to-purple-500/10 border border-blue-500/20 rounded-xl p-5">
-                          <div className="flex items-center gap-2 mb-3">
-                            <Shield className="w-5 h-5 text-blue-400" />
-                            <h4 className="font-semibold text-blue-300">Admin Portal</h4>
-                            <code className="ml-auto text-xs bg-black/30 px-2 py-1 rounded text-slate-400">/admin/login</code>
-                          </div>
-                          <div className="grid md:grid-cols-2 gap-3 text-sm">
-                            <div>
-                              <div className="text-slate-400 mb-1">Email</div>
-                              <code className="block bg-black/40 px-3 py-2 rounded text-green-400 font-mono">
-                                testingadmin@gmail.com
-                              </code>
-                            </div>
-                            <div>
-                              <div className="text-slate-400 mb-1">Password</div>
-                              <code className="block bg-black/40 px-3 py-2 rounded text-green-400 font-mono">
-                                abc123
-                              </code>
-                            </div>
-                          </div>
-                        </div>
-
-                        {/* Queue Manager Portal */}
-                        <div className="bg-gradient-to-r from-purple-500/10 to-pink-500/10 border border-purple-500/20 rounded-xl p-5">
-                          <div className="flex items-center gap-2 mb-3">
-                            <Users className="w-5 h-5 text-purple-400" />
-                            <h4 className="font-semibold text-purple-300">Queue Manager Portal</h4>
-                            <code className="ml-auto text-xs bg-black/30 px-2 py-1 rounded text-slate-400">/queue-manager/login</code>
-                          </div>
-                          <div className="grid md:grid-cols-2 gap-3 text-sm">
-                            <div>
-                              <div className="text-slate-400 mb-1">Email</div>
-                              <code className="block bg-black/40 px-3 py-2 rounded text-green-400 font-mono">
-                                testingadmin@gmail.com
-                              </code>
-                            </div>
-                            <div>
-                              <div className="text-slate-400 mb-1">Password</div>
-                              <code className="block bg-black/40 px-3 py-2 rounded text-green-400 font-mono">
-                                abc123
-                              </code>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Feature Completeness */}
-                    <div className="bg-green-500/10 border border-green-500/20 rounded-xl p-6">
-                      <div className="flex items-start gap-3">
-                        <CheckCircle2 className="w-6 h-6 text-green-400 flex-shrink-0 mt-1" />
-                        <div>
-                          <h4 className="font-semibold text-green-300 mb-2">Production-Ready Features</h4>
-                          <ul className="text-sm text-slate-300 space-y-2">
-                            <li className="flex items-start gap-2">
-                              <span className="text-green-400">✓</span>
-                              <span>Real-time queue updates with WebSocket connections</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <span className="text-green-400">✓</span>
-                              <span>Geolocation-based presence verification</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <span className="text-green-400">✓</span>
-                              <span>Automated queue management with Bull background jobs</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <span className="text-green-400">✓</span>
-                              <span>Comprehensive analytics dashboard with live data rendering</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <span className="text-green-400">✓</span>
-                              <span>Multi-layer security (JWT, Rate Limiting, Helmet.js)</span>
-                            </li>
-                            <li className="flex items-start gap-2">
-                              <span className="text-green-400">✓</span>
-                              <span>Redis caching & Prisma ORM with PostgreSQL</span>
-                            </li>
-                          </ul>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Footer */}
-                  <div className="px-8 md:px-12 pb-12">
-                    {/* Continue Button */}
-                    <motion.button
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                      onClick={handleContinue}
-                      className="w-full bg-gradient-to-r from-blue-600 to-purple-600 hover:from-blue-500 hover:to-purple-500 text-white font-semibold py-4 px-8 rounded-xl shadow-lg shadow-blue-500/25 transition-all duration-300 flex items-center justify-center gap-3 group"
-                    >
-                      <span className="text-lg">Continue to Application</span>
-                      <ArrowRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
-                    </motion.button>
-
-                    {/* Developer Credit */}
-                    <div className="mt-8 pt-8 border-t border-white/10">
-                      <p className="text-center text-slate-400 text-sm">
-                        Developed and Architected by
-                      </p>
-                      <p className="text-center mt-2">
-                        <span className="text-2xl font-bold bg-gradient-to-r from-blue-400 via-purple-400 to-pink-400 bg-clip-text text-transparent">
-                          Hamza Kamran
+              <div className="grid gap-8 px-6 py-8 sm:px-10 md:grid-cols-[1fr_1.15fr]">
+                {/* Architecture */}
+                <div>
+                  <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-400">Architecture</h2>
+                  <ul className="mt-4 space-y-4">
+                    {[
+                      { icon: Radio, label: 'Real-time sync', desc: 'WebSockets + Redis pub/sub' },
+                      { icon: Workflow, label: 'Background jobs', desc: 'Bull queue processing' },
+                      { icon: ShieldCheck, label: 'Security', desc: 'JWT, OTP, rate limiting, Helmet' },
+                      { icon: Database, label: 'Data layer', desc: 'PostgreSQL + Prisma, Redis cache' },
+                    ].map((f) => (
+                      <li key={f.label} className="flex items-start gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-700">
+                          <f.icon className="h-4 w-4" />
                         </span>
-                      </p>
-                      <p className="text-center text-xs text-slate-500 mt-2">
-                        Full-Stack Engineer • Cloud Architecture • Real-time Systems
-                      </p>
-                    </div>
+                        <div>
+                          <p className="text-sm font-semibold text-ink-900">{f.label}</p>
+                          <p className="text-sm text-ink-500">{f.desc}</p>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+
+                {/* Credentials */}
+                <div>
+                  <h2 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-ink-400">
+                    <Lock className="h-3.5 w-3.5" /> Demo credentials
+                  </h2>
+                  <div className="mt-4 space-y-3">
+                    {CREDENTIALS.map((c) => (
+                      <div key={c.portal} className="rounded-xl border border-ink-200 p-4">
+                        <div className="flex items-center justify-between">
+                          <p className="text-sm font-semibold text-ink-900">{c.portal}</p>
+                          <a href={c.path} onClick={close} className="font-mono text-xs text-brand-700 hover:underline">
+                            {c.path}
+                          </a>
+                        </div>
+                        <dl className="mt-3 grid grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 text-sm">
+                          {(['email', 'password'] as const).map((field) => {
+                            const key = `${c.portal}-${field}`
+                            return (
+                              <div key={field} className="contents">
+                                <dt className="text-xs text-ink-500 capitalize">{field}</dt>
+                                <dd className="truncate rounded-md bg-ink-50 px-2 py-1 font-mono text-[13px] text-ink-800">{c[field]}</dd>
+                                <button
+                                  onClick={() => copy(c[field], key)}
+                                  className="rounded-md p-1.5 text-ink-400 hover:bg-ink-100 hover:text-ink-700"
+                                  aria-label={`Copy ${c.portal} ${field}`}
+                                >
+                                  {copied === key ? <Check className="h-3.5 w-3.5 text-brand-600" /> : <Copy className="h-3.5 w-3.5" />}
+                                </button>
+                              </div>
+                            )
+                          })}
+                        </dl>
+                      </div>
+                    ))}
                   </div>
                 </div>
-              </motion.div>
-            </div>
+              </div>
+
+              <div className="flex flex-col-reverse items-center justify-between gap-4 border-t border-ink-100 bg-ink-50/60 px-6 py-5 sm:flex-row sm:px-10">
+                <p className="text-sm text-ink-500">
+                  Designed &amp; engineered by <span className="font-semibold text-ink-900">Hamza Kamran</span>
+                </p>
+                <button
+                  onClick={close}
+                  autoFocus
+                  className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-ink-950 px-5 text-sm font-semibold text-white transition-colors hover:bg-ink-800 sm:w-auto"
+                >
+                  Explore the app
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            </motion.div>
           </div>
         </motion.div>
       )}

@@ -1,208 +1,87 @@
-'use client';
+'use client'
 
-import React, { useState } from 'react';
-import {
-  PieChart as RechartsPieChart,
-  Pie,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  Legend,
-  Sector,
-} from 'recharts';
+import { Cell, Pie, PieChart as RPieChart, ResponsiveContainer, Tooltip } from 'recharts'
+import { ChartEmpty, ChartTooltip, colorForName } from './chart-kit'
 
 interface EnhancedPieChartProps {
-  data: any[];
-  dataKey: string;
-  nameKey: string;
-  colors: string[];
-  height?: number;
-  showLegend?: boolean;
-  innerRadius?: number;
-  outerRadius?: number;
-  showPercentage?: boolean;
-  animate?: boolean;
+  data: any[]
+  dataKey: string
+  nameKey: string
+  /** Ignored — colours come from the shared status/categorical palette. Kept for API compatibility. */
+  colors?: string[]
+  height?: number
+  showLegend?: boolean
+  innerRadius?: number
+  outerRadius?: number
+  showPercentage?: boolean
+  animate?: boolean
 }
 
-const CustomTooltip = ({ active, payload }: any) => {
-  if (active && payload && payload.length) {
-    const data = payload[0];
-    return (
-      <div className="bg-white/95 dark:bg-gray-800/95 backdrop-blur-md border border-gray-200 dark:border-gray-700 rounded-xl shadow-2xl p-4">
-        <p className="font-semibold text-gray-900 dark:text-white mb-2">{data.name}</p>
-        <div className="flex items-center justify-between gap-4 text-sm">
-          <span className="text-gray-600 dark:text-gray-400">Value:</span>
-          <span className="font-bold" style={{ color: data.payload.fill }}>
-            {typeof data.value === 'number'
-              ? data.value.toLocaleString(undefined, { maximumFractionDigits: 2 })
-              : data.value}
-          </span>
-        </div>
-        {data.payload.percentage !== undefined && (
-          <div className="flex items-center justify-between gap-4 text-sm mt-1">
-            <span className="text-gray-600 dark:text-gray-400">Percentage:</span>
-            <span className="font-bold" style={{ color: data.payload.fill }}>
-              {data.payload.percentage.toFixed(1)}%
-            </span>
-          </div>
-        )}
-      </div>
-    );
-  }
-  return null;
-};
-
-const renderActiveShape = (props: any) => {
-  const {
-    cx,
-    cy,
-    innerRadius,
-    outerRadius,
-    startAngle,
-    endAngle,
-    fill,
-    payload,
-  } = props;
-
-  return (
-    <g>
-      <Sector
-        cx={cx}
-        cy={cy}
-        innerRadius={innerRadius}
-        outerRadius={outerRadius + 8}
-        startAngle={startAngle}
-        endAngle={endAngle}
-        fill={fill}
-        className="drop-shadow-xl"
-      />
-      <Sector
-        cx={cx}
-        cy={cy}
-        innerRadius={outerRadius + 12}
-        outerRadius={outerRadius + 16}
-        startAngle={startAngle}
-        endAngle={endAngle}
-        fill={fill}
-        opacity={0.3}
-      />
-    </g>
-  );
-};
-
-const RADIAN = Math.PI / 180;
-
-const renderCustomizedLabel = ({
-  cx,
-  cy,
-  midAngle,
-  innerRadius,
-  outerRadius,
-  percent,
-  name,
-}: any) => {
-  const radius = innerRadius + (outerRadius - innerRadius) * 0.5;
-  const x = cx + radius * Math.cos(-midAngle * RADIAN);
-  const y = cy + radius * Math.sin(-midAngle * RADIAN);
-
-  if (percent < 0.05) return null; // Don't show label if less than 5%
-
-  return (
-    <text
-      x={x}
-      y={y}
-      fill="white"
-      textAnchor={x > cx ? 'start' : 'end'}
-      dominantBaseline="central"
-      className="text-xs font-bold drop-shadow-lg"
-    >
-      {`${(percent * 100).toFixed(0)}%`}
-    </text>
-  );
-};
-
+/** Donut with a centred total and a legend table (name · value · share) — identity is never colour-only. */
 export default function EnhancedPieChart({
   data,
   dataKey,
   nameKey,
-  colors,
-  height = 350,
+  height = 280,
   showLegend = true,
-  innerRadius = 0,
-  outerRadius = 100,
-  showPercentage = true,
-  animate = true,
+  innerRadius,
+  outerRadius,
 }: EnhancedPieChartProps) {
-  const [activeIndex, setActiveIndex] = useState<number | undefined>(undefined);
-
-  const onPieEnter = (_: any, index: number) => {
-    setActiveIndex(index);
-  };
-
-  const onPieLeave = () => {
-    setActiveIndex(undefined);
-  };
-
-  // Calculate percentages
-  const total = data.reduce((sum, item) => sum + item[dataKey], 0);
-  const dataWithPercentage = data.map((item) => ({
-    ...item,
-    percentage: (item[dataKey] / total) * 100,
-  }));
+  const rows = (data ?? []).filter((d) => Number(d[dataKey]) > 0)
+  if (!rows.length) return <ChartEmpty height={height} />
+  const total = rows.reduce((s, d) => s + Number(d[dataKey]), 0)
+  const items = rows.map((d, i) => ({
+    name: String(d[nameKey]).replace(/_/g, ' ').toLowerCase().replace(/^\w/, (c) => c.toUpperCase()),
+    raw: d[nameKey],
+    value: Number(d[dataKey]),
+    color: colorForName(d[nameKey], i),
+  }))
+  const size = Math.min(height, 240)
+  const outer = outerRadius ?? size / 2 - 4
+  const inner = innerRadius ?? outer * 0.66
 
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <RechartsPieChart>
-        <defs>
-          {colors.map((color, index) => (
-            <linearGradient key={index} id={`pieGradient-${index}`} x1="0" y1="0" x2="1" y2="1">
-              <stop offset="5%" stopColor={color} stopOpacity={0.9} />
-              <stop offset="95%" stopColor={color} stopOpacity={0.7} />
-            </linearGradient>
-          ))}
-        </defs>
-
-        <Pie
-          data={dataWithPercentage}
-          cx="50%"
-          cy="50%"
-          labelLine={false}
-          label={showPercentage ? renderCustomizedLabel : false}
-          outerRadius={outerRadius}
-          innerRadius={innerRadius}
-          fill="#8884d8"
-          dataKey={dataKey}
-          nameKey={nameKey}
-          onMouseEnter={onPieEnter}
-          onMouseLeave={onPieLeave}
-          activeIndex={activeIndex}
-          activeShape={renderActiveShape}
-          animationBegin={0}
-          animationDuration={animate ? 800 : 0}
-        >
-          {dataWithPercentage.map((entry, index) => (
-            <Cell
-              key={`cell-${index}`}
-              fill={`url(#pieGradient-${index % colors.length})`}
+    <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
+      <div className="relative shrink-0" style={{ width: size, height: size }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <RPieChart>
+            <Pie
+              data={items}
+              dataKey="value"
+              nameKey="name"
+              innerRadius={inner}
+              outerRadius={outer}
+              paddingAngle={items.length > 1 ? 1.5 : 0}
               stroke="#fff"
               strokeWidth={2}
-            />
+              startAngle={90}
+              endAngle={-270}
+              animationDuration={600}
+            >
+              {items.map((it) => (
+                <Cell key={it.name} fill={it.color} />
+              ))}
+            </Pie>
+            <Tooltip content={<ChartTooltip />} />
+          </RPieChart>
+        </ResponsiveContainer>
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+          <span className="tabular text-2xl font-semibold tracking-tight text-ink-950">{total.toLocaleString()}</span>
+          <span className="text-xs text-ink-500">Total</span>
+        </div>
+      </div>
+      {showLegend && (
+        <ul className="w-full min-w-0 flex-1 space-y-2 text-sm">
+          {items.map((it) => (
+            <li key={it.name} className="flex items-center gap-2.5">
+              <span className="h-2.5 w-2.5 shrink-0 rounded-[3px]" style={{ background: it.color }} />
+              <span className="min-w-0 flex-1 truncate text-ink-700">{it.name}</span>
+              <span className="tabular font-semibold text-ink-950">{it.value.toLocaleString()}</span>
+              <span className="tabular w-12 text-right text-xs text-ink-500">{((it.value / total) * 100).toFixed(1)}%</span>
+            </li>
           ))}
-        </Pie>
-
-        <Tooltip content={<CustomTooltip />} />
-
-        {showLegend && (
-          <Legend
-            wrapperStyle={{ paddingTop: '10px', color: '#e5e7eb' }}
-            iconType="circle"
-            formatter={(value, entry: any) => {
-              const percentage = entry.payload.percentage || 0;
-              return `${value} (${percentage.toFixed(1)}%)`;
-            }}
-          />
-        )}
-      </RechartsPieChart>
-    </ResponsiveContainer>
-  );
+        </ul>
+      )}
+    </div>
+  )
 }

@@ -2,8 +2,10 @@
 
 
 import { useState, useEffect } from 'react'
+import { usePathname } from 'next/navigation'
 
 export default function DeveloperBadge() {
+    const pathname = usePathname()
     const [isExpanded, setIsExpanded] = useState(true)
     const [isHovered, setIsHovered] = useState(false)
 
@@ -17,6 +19,11 @@ export default function DeveloperBadge() {
     }, [])
 
     const shouldShowFull = isExpanded || isHovered
+
+    // Visitor-facing pages credit the developer in the footer; the floating badge
+    // overlapped the header logo there, so it only shows on staff consoles.
+    const isStaffRoute = pathname?.startsWith('/admin') || pathname?.startsWith('/queue-manager')
+    if (!isStaffRoute) return null
 
     return (
         <div

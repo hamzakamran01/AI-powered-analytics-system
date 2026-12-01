@@ -25,15 +25,9 @@ const nextConfig = {
     NEXT_PUBLIC_WS_URL: process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:4000',
   },
 
-  // Webpack configuration for better module resolution
-  webpack: (config, { isServer }) => {
-    // Handle framer-motion on server side
-    if (isServer) {
-      config.externals = [...(config.externals || []), 'framer-motion']
-    }
-
-    return config
-  },
+  // Note: framer-motion must NOT be externalized on the server. Doing so loads a second
+  // copy of React during SSR ("Invalid hook call" / useContext of null) — transpilePackages
+  // above is the supported way to bundle it.
 }
 
 module.exports = nextConfig

@@ -1,103 +1,75 @@
-'use client';
+'use client'
 
-import React, { useState } from 'react';
-import { Calendar } from 'lucide-react';
-import { DateRangePreset } from '@/types/analytics';
+import { CalendarDays } from 'lucide-react'
+import { DateRangePreset } from '@/types/analytics'
+import { cn } from '@/lib/utils'
 
 interface DateRangePickerProps {
-  value: {
-    preset?: DateRangePreset;
-    startDate?: string;
-    endDate?: string;
-  };
-  onChange: (value: {
-    preset?: DateRangePreset;
-    startDate?: string;
-    endDate?: string;
-  }) => void;
+  value: { preset?: DateRangePreset; startDate?: string; endDate?: string }
+  onChange: (value: { preset?: DateRangePreset; startDate?: string; endDate?: string }) => void
 }
 
-const presets = [
+const PRESETS = [
   { label: 'Today', value: DateRangePreset.TODAY },
-  { label: 'Yesterday', value: DateRangePreset.YESTERDAY },
-  { label: 'Last 7 Days', value: DateRangePreset.LAST_7_DAYS },
-  { label: 'Last 30 Days', value: DateRangePreset.LAST_30_DAYS },
-  { label: 'Last 90 Days', value: DateRangePreset.LAST_90_DAYS },
-  { label: 'This Week', value: DateRangePreset.THIS_WEEK },
-  { label: 'This Month', value: DateRangePreset.THIS_MONTH },
+  { label: '7D', value: DateRangePreset.LAST_7_DAYS, title: 'Last 7 days' },
+  { label: '30D', value: DateRangePreset.LAST_30_DAYS, title: 'Last 30 days' },
+  { label: '90D', value: DateRangePreset.LAST_90_DAYS, title: 'Last 90 days' },
+  { label: 'Week', value: DateRangePreset.THIS_WEEK, title: 'This week' },
+  { label: 'Month', value: DateRangePreset.THIS_MONTH, title: 'This month' },
   { label: 'Custom', value: DateRangePreset.CUSTOM },
-];
+]
 
+const dateCls =
+  'h-9 rounded-lg border border-ink-200 bg-white px-2.5 text-sm text-ink-800 shadow-xs outline-none hover:border-ink-300 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15'
+
+/** Compact one-row range control: segmented presets + inline custom dates. */
 export default function DateRangePicker({ value, onChange }: DateRangePickerProps) {
-  const [showCustom, setShowCustom] = useState(value.preset === DateRangePreset.CUSTOM);
-
-  const handlePresetChange = (preset: DateRangePreset) => {
-    if (preset === DateRangePreset.CUSTOM) {
-      setShowCustom(true);
-      onChange({ preset, startDate: '', endDate: '' });
-    } else {
-      setShowCustom(false);
-      onChange({ preset });
-    }
-  };
-
-  const handleCustomDateChange = (field: 'startDate' | 'endDate', dateValue: string) => {
-    onChange({
-      preset: DateRangePreset.CUSTOM,
-      ...value,
-      [field]: dateValue,
-    });
-  };
-
+  const custom = value.preset === DateRangePreset.CUSTOM
   return (
-    <div className="flex flex-col gap-4 p-4 bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700">
-      <div className="flex items-center gap-2">
-        <Calendar className="w-5 h-5 text-gray-500" />
-        <h3 className="font-semibold text-gray-700 dark:text-gray-300">Date Range</h3>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        {presets.map((preset) => (
+    <div className="flex flex-wrap items-center gap-2">
+      <CalendarDays className="hidden h-4 w-4 text-ink-400 sm:block" aria-hidden />
+      <div className="scrollbar-none inline-flex max-w-full overflow-x-auto rounded-lg bg-ink-100 p-0.5" role="tablist" aria-label="Date range">
+        {PRESETS.map((p) => (
           <button
-            key={preset.value}
-            onClick={() => handlePresetChange(preset.value)}
-            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-              value.preset === preset.value
-                ? 'bg-blue-500 text-white'
-                : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-            }`}
+            key={p.value}
+            role="tab"
+            title={p.title}
+            aria-selected={value.preset === p.value}
+            onClick={() =>
+              p.value === DateRangePreset.CUSTOM
+                ? onChange({ preset: p.value, startDate: value.startDate ?? '', endDate: value.endDate ?? '' })
+                : onChange({ preset: p.value })
+            }
+            className={cn(
+              'whitespace-nowrap rounded-md px-2.5 py-1.5 text-xs font-semibold transition-colors',
+              value.preset === p.value ? 'bg-white text-ink-950 shadow-xs' : 'text-ink-500 hover:text-ink-900'
+            )}
           >
-            {preset.label}
+            {p.label}
           </button>
         ))}
       </div>
-
-      {showCustom && (
-        <div className="flex flex-col sm:flex-row gap-4 pt-4 border-t border-gray-200 dark:border-gray-700">
-          <div className="flex-1">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              Start Date
-            </label>
-            <input
-              type="date"
-              value={value.startDate || ''}
-              onChange={(e) => handleCustomDateChange('startDate', e.target.value)}
-              className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
-          <div className="flex-1">
-            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-              End Date
-            </label>
-            <input
-              type="date"
-              value={value.endDate || ''}
-              onChange={(e) => handleCustomDateChange('endDate', e.target.value)}
-              className="w-full px-4 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            />
-          </div>
+      {custom && (
+        <div className="flex items-center gap-1.5">
+          <input
+            type="date"
+            aria-label="Start date"
+            value={value.startDate || ''}
+            max={value.endDate || undefined}
+            onChange={(e) => onChange({ ...value, preset: DateRangePreset.CUSTOM, startDate: e.target.value })}
+            className={dateCls}
+          />
+          <span className="text-xs text-ink-400">to</span>
+          <input
+            type="date"
+            aria-label="End date"
+            value={value.endDate || ''}
+            min={value.startDate || undefined}
+            onChange={(e) => onChange({ ...value, preset: DateRangePreset.CUSTOM, endDate: e.target.value })}
+            className={dateCls}
+          />
         </div>
       )}
     </div>
-  );
+  )
 }

@@ -6,44 +6,43 @@ interface AuthState {
   user: User | null
   accessToken: string | null
   refreshToken: string | null
+  isAuthenticated: boolean
   setUser: (user: User | null) => void
   setTokens: (accessToken: string, refreshToken: string) => void
   logout: () => void
-  isAuthenticated: boolean
 }
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       user: null,
       accessToken: null,
       refreshToken: null,
       isAuthenticated: false,
 
-      setUser: (user) =>
-        set({ user, isAuthenticated: user !== null }),
+      setUser: (user) => set({ user, isAuthenticated: user !== null }),
 
-      setTokens: (accessToken, refreshToken) =>
-        set({ accessToken, refreshToken, isAuthenticated: true }),
+      setTokens: (accessToken, refreshToken) => {
+        // The axios client reads these keys directly
+        localStorage.setItem('accessToken', accessToken)
+        localStorage.setItem('refreshToken', refreshToken)
+        set({ accessToken, refreshToken, isAuthenticated: true })
+      },
 
       logout: () => {
-        // Clear tokens from localStorage
         localStorage.removeItem('accessToken')
         localStorage.removeItem('refreshToken')
-        set({
-          user: null,
-          accessToken: null,
-          refreshToken: null,
-          isAuthenticated: false,
-        })
+        set({ user: null, accessToken: null, refreshToken: null, isAuthenticated: false })
       },
     }),
     {
       name: 'auth-storage',
+      // isAuthenticated was previously not persisted, so every reload logged the user out in the UI.
       partialize: (state) => ({
         user: state.user,
         accessToken: state.accessToken,
         refreshToken: state.refreshToken,
+        isAuthenticated: state.isAuthenticated,
       }),
     }
   )
